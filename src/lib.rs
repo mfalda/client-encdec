@@ -1,228 +1,201 @@
 #![allow(non_snake_case)]
+//! client-encdec v2: prefix-searchable client-side encryption with a DEK/KEK hierarchy.
+//!
+//! Data   : "v2|<prefix_ct_hex>|<nonce_hex>|<suffix_ct_hex>"   (encrypted with the DEK)
+//! Slot   : "slot1|m=..,t=..,p=..|<salt_hex>|<nonce_hex>|<wrapped_dek_hex>"  (one per user)
+//!
+//! KEK = Argon2id(password, salt, secret)   -- `secret` is kept by the web server, NOT in the DB.
+//! DEK = random 256-bit key, wrapped (AES-256-GCM-SIV) under the KEK, one copy per user.
 
+use aes_gcm_siv::aead::{Aead, Payload};
+use aes_gcm_siv::{Aes256GcmSiv, KeyInit, Nonce};
+use argon2::{Config, ThreadMode, Variant, Version};
+use rand::{rngs::OsRng, RngCore};
 use wasm_bindgen::prelude::*;
 
-mod utils;
+const FORMAT: &str = "v2";
+const SLOT_FORMAT: &str = "slot1";
+const DET_NONCE: [u8; 12] = [0u8; 12]; // fixed nonce: deterministic prefix (RFC 8452 leaks equality only)
+const MIN_SECRET_BYTES: usize = 16;
 
+// ---------------------------------------------------------------- KDF parameters
 
-use std::iter::repeat;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KdfParams { pub mem_kib: u32, pub iters: u32, pub lanes: u32 }
 
-use aes_gcm_siv::aead::{Aead, generic_array::GenericArray};
-use aes_gcm_siv::{Aes256GcmSiv, Nonce, KeyInit};
-use argon2::{self, Config, ThreadMode, Variant, Version};
-use rand::{rngs::OsRng, RngCore};
+/// 64 MiB, 10 iterations, 4 lanes (the values reported in the article).
+pub const KDF_DEFAULT: KdfParams = KdfParams { mem_kib: 65536, iters: 10, lanes: 4 };
+/// Cheap parameters, ONLY for tests.
+pub const KDF_FAST: KdfParams = KdfParams { mem_kib: 256, iters: 1, lanes: 1 };
 
-extern crate lazy_static;
-
-// When the `wee_alloc` feature is enabled, use `wee_alloc` as the global
-// allocator.
-#[cfg(feature = "wee_alloc")]
-#[global_allocator]
-static ALLOC: wee_alloc::WeeAlloc = wee_alloc::WeeAlloc::INIT;
-
-#[wasm_bindgen]
-extern {
-    fn alert(s: &str);
+impl KdfParams {
+    fn to_field(&self) -> String { format!("m={},t={},p={}", self.mem_kib, self.iters, self.lanes) }
+    fn from_field(s: &str) -> Result<Self, String> {
+        let bad = || "parametri KDF non validi".to_string();
+        let v: Vec<&str> = s.split(',').collect();
+        if v.len() != 3 { return Err(bad()); }
+        let num = |p: &str, pre: &str| -> Result<u32, String> {
+            p.strip_prefix(pre).ok_or_else(bad)?.parse::<u32>().map_err(|_| bad())
+        };
+        let k = KdfParams { mem_kib: num(v[0], "m=")?, iters: num(v[1], "t=")?, lanes: num(v[2], "p=")? };
+        k.check()?;
+        Ok(k)
+    }
+    /// Bounds protect the browser from a hostile slot asking for absurd memory/time.
+    fn check(&self) -> Result<(), String> {
+        if self.lanes < 1 || self.lanes > 16 { return Err("lanes fuori limite".into()); }
+        if self.iters < 1 || self.iters > 50 { return Err("iterazioni fuori limite".into()); }
+        if self.mem_kib < 8 * self.lanes || self.mem_kib > 262_144 { return Err("memoria fuori limite".into()); }
+        Ok(())
+    }
 }
 
-#[wasm_bindgen]
-extern "C" {
-    // Use `js_namespace` here to bind `console.log(..)` instead of just
-    // `log(..)`
-    #[wasm_bindgen(js_namespace = console)]
-    fn log(s: &str);
+fn hex_dec(s: &str, what: &str) -> Result<Vec<u8>, String> {
+    hex::decode(s).map_err(|_| format!("{what} non esadecimale"))
 }
 
-#[wasm_bindgen]
-pub fn greeting(msg: &str) {
-    alert(msg);
-}
-
-#[wasm_bindgen]
-pub fn doubleF(n: i32) -> i32 {
-    n * 2
-}
-
-#[wasm_bindgen]
-pub fn generateSalt() -> String
-{
-    let mut salt = [0u8; 12];
-    OsRng.fill_bytes(&mut salt);
-
-    hex::encode(&salt)
-}
-
-#[wasm_bindgen]
-pub fn hashPassword(pwd: String, salt: String) -> String
-{
-    let config = Config {
-        variant: Variant::Argon2id,
-        version: Version::Version13,
-        mem_cost: 65536,
-        time_cost: 10,
-        lanes: 4,
+fn derive_kek(pwd: &str, salt: &[u8], secret: &[u8], p: &KdfParams) -> Result<[u8; 32], String> {
+    if salt.len() < 16 { return Err("salt troppo corto (min 16 byte)".into()); }
+    if secret.len() < MIN_SECRET_BYTES { return Err("segreto del server troppo corto (min 16 byte)".into()); }
+    p.check()?;
+    let cfg = Config {
+        variant: Variant::Argon2id, version: Version::Version13,
+        mem_cost: p.mem_kib, time_cost: p.iters, lanes: p.lanes,
         thread_mode: ThreadMode::Sequential,
-        secret: &[],
-        ad: &[],
-        hash_length: 24
+        secret,            // the server-side secret ("pepper"), Argon2 input K
+        ad: &[], hash_length: 32,
     };
-    
-    let argon2Salt: String = salt.repeat(3);
-    let pwd_bytes = pwd.as_bytes();
-    let asalt_bytes = argon2Salt.as_bytes();
-    let key0: String = argon2::hash_encoded(pwd_bytes, asalt_bytes, &config).unwrap_or_else(|_| String::from(""));
-    let mut pieces = key0.split('$');
-    let len = pieces.clone().count();
-
-    pieces.nth(len - 1).unwrap_or("").to_string()
+    let raw = argon2::hash_raw(pwd.as_bytes(), salt, &cfg).map_err(|e| e.to_string())?;
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&raw);
+    Ok(out)
 }
 
-#[wasm_bindgen]
-pub fn encryptText(key: String, salt: String, text: String, pref_len: usize) -> String
-{
-    let FIXED_SALT: Vec<u8> = repeat(1u8).take(12).collect();
+// ---------------------------------------------------------------- DEK, secret, slots
 
-    let key1 = key.clone();
+pub fn generate_dek_core() -> String { let mut k = [0u8; 32]; OsRng.fill_bytes(&mut k); hex::encode(k) }
+pub fn generate_secret_core() -> String { let mut k = [0u8; 32]; OsRng.fill_bytes(&mut k); hex::encode(k) }
 
-    let (text1, text2): (String, String) =
-        if text.len() > pref_len {
-            (String::from(&text[..pref_len]), String::from(&text[pref_len..]))
-        }
-        else {
-            (text, String::from(""))
-        };
-
-    let sivKey = GenericArray::from_slice(key.as_bytes());
-    let siv = Aes256GcmSiv::new(sivKey);
-    let nonce = Nonce::from_slice(&FIXED_SALT);
-    let res: Vec<u8> = siv.encrypt(nonce, text1.as_ref()).expect("encryption failure!");
-
-    let sivKey1 = GenericArray::from_slice(key1.as_bytes());
-    let gcm = Aes256GcmSiv::new(sivKey1);
-    let variablePart: Vec<u8> =  gcm.encrypt(Nonce::from_slice(&hex::decode(&salt.as_bytes()).unwrap_or_default()), text2.as_ref()).expect("encryption failure!");
-
-    format!("{}|{}|{}", hex::encode(&res), &salt, hex::encode(&variablePart))
+fn slot_aad(user_id: &str, params: &str, salt_hex: &str) -> Vec<u8> {
+    format!("{SLOT_FORMAT}|{user_id}|{params}|{salt_hex}").into_bytes()
 }
 
-#[wasm_bindgen]
-pub fn decryptText(key: String, text: String, pref_len: usize) -> String
-{
-    let FIXED_SALT: Vec<u8> = repeat(1u8).take(12).collect();
-
-	let pos = text.find('|').unwrap_or(0);
-    let mut text2: &str = "";
-
-    let mut pos1 = 0;
-    if pos > 0 {
-        pos1 = utf8_slice::from(&text, pos + 1).find('|').map(|i| i + pos + 1).unwrap_or(0);
-        text2 = utf8_slice::from(&text, pos1 + 1);
-    }
-
-    let text1 = utf8_slice::till(&text, pos);
-    let salt = utf8_slice::slice(&text, pos + 1, pos1);
-
-    let key1 = key.clone();
-
-    let sivKey = GenericArray::from_slice(key.as_bytes());
-    let siv = Aes256GcmSiv::new(sivKey);
-
-    let sivKey1 = GenericArray::from_slice(key1.as_bytes());
-    let gcm = Aes256GcmSiv::new(sivKey1);
-
-    let decoded_plain1: Result<Vec<u8>, aes_gcm_siv::Error> =  siv.decrypt(Nonce::from_slice(&FIXED_SALT),
-                                                hex::decode(text1).unwrap_or_default().as_ref()
-                                        );
-
-    let decoded_plain2: Result<Vec<u8>, aes_gcm_siv::Error> = gcm.decrypt(Nonce::from_slice(&hex::decode(&salt).unwrap_or_default()),
-                                                hex::decode(text2).unwrap_or_default().as_ref()
-                                        );
-
-    if let (Ok(plain1), Ok(plain2)) = (decoded_plain1, decoded_plain2) {
-        let mut tmp = String::from(utf8_slice::till(&String::from_utf8(plain1).unwrap_or_default(), pref_len));
-        tmp.push_str(std::str::from_utf8(&plain2).unwrap());
-        tmp
-    }
-    else {
-        String::from("*****")
-    }
+pub fn create_slot_with(pwd: &str, secret_hex: &str, user_id: &str, dek_hex: &str, p: &KdfParams) -> Result<String, String> {
+    let secret = hex_dec(secret_hex, "segreto")?;
+    let dek = hex_dec(dek_hex, "DEK")?;
+    if dek.len() != 32 { return Err("la DEK deve essere di 32 byte".into()); }
+    let mut salt = [0u8; 16]; OsRng.fill_bytes(&mut salt);
+    let mut nonce = [0u8; 12]; OsRng.fill_bytes(&mut nonce);
+    let kek = derive_kek(pwd, &salt, &secret, p)?;
+    let c = Aes256GcmSiv::new_from_slice(&kek).map_err(|_| "chiave non valida".to_string())?;
+    let (params, salt_hex) = (p.to_field(), hex::encode(salt));
+    let ct = c.encrypt(Nonce::from_slice(&nonce), Payload { msg: &dek, aad: &slot_aad(user_id, &params, &salt_hex) })
+        .map_err(|_| "cifratura dello slot fallita".to_string())?;
+    Ok(format!("{SLOT_FORMAT}|{params}|{salt_hex}|{}|{}", hex::encode(nonce), hex::encode(ct)))
 }
 
-#[cfg(test)]
-
-mod test {
-    use crate::{generateSalt, hashPassword, encryptText, decryptText};
-
-    struct SaltKey {
-        salt: String,
-        key: String
-    }
-
-    lazy_static::lazy_static! {
-        static ref SALT_KEY: SaltKey = {
-            let salt1 = generateSalt();
-            SaltKey {
-                salt: salt1.to_owned(),
-                key: hashPassword(String::from("O&3p5#2"), salt1)
-            }
-        };
-    }
-
-    #[test]
-    fn test_encDec() {       
-        let str = "Falda";
-        let ciphertext = encryptText(SALT_KEY.key.to_owned(), SALT_KEY.salt.to_owned(), String::from(str), 3);
-        print!("0. Encrypted: {}", ciphertext);
-        let plaintext = decryptText(SALT_KEY.key.to_owned(), ciphertext, 3);
-        print!(" -> {}\n\n", plaintext);
-        assert_eq!(plaintext, str);
-    }
-
-    #[test]
-    fn test_encDec_singleChar() {
-        let str = "T";
-        let ciphertext = encryptText(SALT_KEY.key.to_owned(), SALT_KEY.salt.to_owned(), String::from(str), 3);
-        print!("0. Encrypted: {}", ciphertext);
-        let plaintext = decryptText(SALT_KEY.key.to_owned(), ciphertext, 3);
-        print!(" -> {}\n\n", plaintext);
-        assert_eq!(plaintext, "T");
-    }
-    #[test]
-    fn test_encDec_empty() {
-        let str = "";
-        let ciphertext = encryptText(SALT_KEY.key.to_owned(), SALT_KEY.salt.to_owned(), String::from(str), 3);
-        print!("0. Encrypted: {}", ciphertext);
-        let plaintext = decryptText(SALT_KEY.key.to_owned(), ciphertext, 3);
-        print!(" -> {}\n\n", plaintext);
-        assert_eq!(plaintext, str);
-    }
-
-    #[test]
-    fn test_encDec_zero() {
-        let str = "";
-        let ciphertext = encryptText(SALT_KEY.key.to_owned(), SALT_KEY.salt.to_owned(), String::from(str), 0);
-        print!("0. Encrypted: {}", ciphertext);
-        let plaintext = decryptText(SALT_KEY.key.to_owned(), ciphertext, 0);
-        print!(" -> {}\n\n", plaintext);
-        assert_eq!(plaintext, str);
-    }
-
-    #[test]
-    fn test_encDec_short() {
-        let str = "Ts";
-        let ciphertext = encryptText(SALT_KEY.key.to_owned(), SALT_KEY.salt.to_owned(), String::from(str), 3);
-        print!("0. Encrypted: {}", ciphertext);
-        let plaintext = decryptText(SALT_KEY.key.to_owned(), ciphertext, 3);
-        print!(" -> {}\n\n", plaintext);
-        assert_eq!(plaintext, str);
-    }
-
-    #[test]
-    fn test_decryptText_newlines() {
-        let str = "A\nB\rC\tD";
-        let ciphertext = encryptText(SALT_KEY.key.to_owned(), SALT_KEY.salt.to_owned(), String::from(str), 3);
-        print!("0. Encrypted: {}", ciphertext);
-        let plaintext = decryptText(SALT_KEY.key.to_owned(), ciphertext, 3);
-        print!(" -> {}\n\n", plaintext);
-        assert_eq!(plaintext, str);
-    }
+pub fn open_slot_core(pwd: &str, secret_hex: &str, user_id: &str, slot: &str) -> Result<String, String> {
+    let wrong = || "password errata, segreto errato o slot alterato".to_string();
+    let parts: Vec<&str> = slot.split('|').collect();
+    if parts.len() != 5 || parts[0] != SLOT_FORMAT { return Err("formato dello slot non riconosciuto".into()); }
+    let params = KdfParams::from_field(parts[1])?;
+    let salt = hex_dec(parts[2], "salt")?;
+    let nonce = hex_dec(parts[3], "nonce")?;
+    let ct = hex_dec(parts[4], "slot")?;
+    if nonce.len() != 12 { return Err("nonce di lunghezza errata".into()); }
+    let secret = hex_dec(secret_hex, "segreto")?;
+    let kek = derive_kek(pwd, &salt, &secret, &params)?;
+    let c = Aes256GcmSiv::new_from_slice(&kek).map_err(|_| "chiave non valida".to_string())?;
+    let dek = c.decrypt(Nonce::from_slice(&nonce), Payload { msg: &ct, aad: &slot_aad(user_id, parts[1], parts[2]) })
+        .map_err(|_| wrong())?;
+    if dek.len() != 32 { return Err(wrong()); }
+    Ok(hex::encode(dek))
 }
+
+pub fn change_password_with(old: &str, new: &str, secret_hex: &str, user_id: &str, slot: &str, p: &KdfParams) -> Result<String, String> {
+    let dek = open_slot_core(old, secret_hex, user_id, slot)?;
+    create_slot_with(new, secret_hex, user_id, &dek, p)
+}
+
+pub fn rotate_secret_with(pwd: &str, old_secret: &str, new_secret: &str, user_id: &str, slot: &str, p: &KdfParams) -> Result<String, String> {
+    let dek = open_slot_core(pwd, old_secret, user_id, slot)?;
+    create_slot_with(pwd, new_secret, user_id, &dek, p)
+}
+
+// ---------------------------------------------------------------- data encryption (key = DEK, hex)
+
+fn cipher(key_hex: &str) -> Result<Aes256GcmSiv, String> {
+    let k = hex_dec(key_hex, "chiave")?;
+    if k.len() != 32 { return Err("la chiave deve essere di 32 byte".into()); }
+    Aes256GcmSiv::new_from_slice(&k).map_err(|_| "chiave non valida".to_string())
+}
+
+/// Splits after `pref_len` Unicode characters (never inside a UTF-8 sequence).
+fn split_chars(text: &str, pref_len: usize) -> (&str, &str) {
+    let idx = text.char_indices().nth(pref_len).map(|(i, _)| i).unwrap_or(text.len());
+    text.split_at(idx)
+}
+
+fn aad_prefix(field: &str) -> Vec<u8> { format!("{FORMAT}|prefix|{field}").into_bytes() }
+fn aad_suffix(field: &str, prefix_ct: &[u8]) -> Vec<u8> {
+    let mut a = format!("{FORMAT}|suffix|{field}|").into_bytes();
+    a.extend_from_slice(prefix_ct); // binds the suffix to its own prefix: no splicing
+    a
+}
+
+pub fn encrypt_core(key_hex: &str, text: &str, pref_len: usize, field: &str) -> Result<String, String> {
+    let c = cipher(key_hex)?;
+    let (p, s) = split_chars(text, pref_len);
+    let pct = c.encrypt(Nonce::from_slice(&DET_NONCE), Payload { msg: p.as_bytes(), aad: &aad_prefix(field) })
+        .map_err(|_| "cifratura prefisso fallita".to_string())?;
+    let mut nonce = [0u8; 12]; OsRng.fill_bytes(&mut nonce);
+    let sct = c.encrypt(Nonce::from_slice(&nonce), Payload { msg: s.as_bytes(), aad: &aad_suffix(field, &pct) })
+        .map_err(|_| "cifratura suffisso fallita".to_string())?;
+    Ok(format!("{FORMAT}|{}|{}|{}", hex::encode(&pct), hex::encode(nonce), hex::encode(&sct)))
+}
+
+pub fn search_token_core(key_hex: &str, prefix: &str, pref_len: usize, field: &str) -> Result<String, String> {
+    let c = cipher(key_hex)?;
+    let (p, _) = split_chars(prefix, pref_len);
+    let pct = c.encrypt(Nonce::from_slice(&DET_NONCE), Payload { msg: p.as_bytes(), aad: &aad_prefix(field) })
+        .map_err(|_| "cifratura prefisso fallita".to_string())?;
+    Ok(format!("{FORMAT}|{}|", hex::encode(pct)))
+}
+
+pub fn decrypt_core(key_hex: &str, ct: &str, field: &str) -> Result<String, String> {
+    let parts: Vec<&str> = ct.split('|').collect();
+    if parts.len() != 4 || parts[0] != FORMAT { return Err("formato del cifrato non riconosciuto".into()); }
+    let pct = hex_dec(parts[1], "prefisso")?;
+    let nonce = hex_dec(parts[2], "nonce")?;
+    let sct = hex_dec(parts[3], "suffisso")?;
+    if nonce.len() != 12 { return Err("nonce di lunghezza errata".into()); }
+    let c = cipher(key_hex)?;
+    let p = c.decrypt(Nonce::from_slice(&DET_NONCE), Payload { msg: &pct, aad: &aad_prefix(field) })
+        .map_err(|_| "chiave errata o dati alterati".to_string())?;
+    let s = c.decrypt(Nonce::from_slice(&nonce), Payload { msg: &sct, aad: &aad_suffix(field, &pct) })
+        .map_err(|_| "chiave errata o dati alterati".to_string())?;
+    let mut out = String::from_utf8(p).map_err(|_| "UTF-8 non valido".to_string())?;
+    out.push_str(&String::from_utf8(s).map_err(|_| "UTF-8 non valido".to_string())?);
+    Ok(out)
+}
+
+/// Re-encrypts one value under a new DEK (used when a user is revoked).
+pub fn reencrypt_core(old_key: &str, new_key: &str, ct: &str, pref_len: usize, field: &str) -> Result<String, String> {
+    let plain = decrypt_core(old_key, ct, field)?;
+    encrypt_core(new_key, &plain, pref_len, field)
+}
+
+// ---------------------------------------------------------------- WASM bindings (errors -> JS exceptions)
+
+fn js<T>(r: Result<T, String>) -> Result<T, JsError> { r.map_err(|e| JsError::new(&e)) }
+
+#[wasm_bindgen] pub fn generateDek() -> String { generate_dek_core() }
+#[wasm_bindgen] pub fn generateSecret() -> String { generate_secret_core() }
+#[wasm_bindgen] pub fn createSlot(password: &str, secret: &str, userId: &str, dek: &str) -> Result<String, JsError> { js(create_slot_with(password, secret, userId, dek, &KDF_DEFAULT)) }
+#[wasm_bindgen] pub fn openSlot(password: &str, secret: &str, userId: &str, slot: &str) -> Result<String, JsError> { js(open_slot_core(password, secret, userId, slot)) }
+#[wasm_bindgen] pub fn changePassword(oldPassword: &str, newPassword: &str, secret: &str, userId: &str, slot: &str) -> Result<String, JsError> { js(change_password_with(oldPassword, newPassword, secret, userId, slot, &KDF_DEFAULT)) }
+#[wasm_bindgen] pub fn rotateSecret(password: &str, oldSecret: &str, newSecret: &str, userId: &str, slot: &str) -> Result<String, JsError> { js(rotate_secret_with(password, oldSecret, newSecret, userId, slot, &KDF_DEFAULT)) }
+#[wasm_bindgen] pub fn encryptText(key: &str, text: &str, prefLen: usize, field: &str) -> Result<String, JsError> { js(encrypt_core(key, text, prefLen, field)) }
+#[wasm_bindgen] pub fn searchToken(key: &str, prefix: &str, prefLen: usize, field: &str) -> Result<String, JsError> { js(search_token_core(key, prefix, prefLen, field)) }
+#[wasm_bindgen] pub fn decryptText(key: &str, ct: &str, field: &str) -> Result<String, JsError> { js(decrypt_core(key, ct, field)) }
+#[wasm_bindgen] pub fn reencryptText(oldKey: &str, newKey: &str, ct: &str, prefLen: usize, field: &str) -> Result<String, JsError> { js(reencrypt_core(oldKey, newKey, ct, prefLen, field)) }

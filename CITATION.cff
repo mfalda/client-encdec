@@ -1,26 +1,25 @@
-
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 authors:
-- family-names: "Marco"
-  given-names: "Falda"
+- family-names: "Falda"
+  given-names: "Marco"
   orcid: "https://orcid.org/0000-0003-2642-519X"
-- family-names: "Angela"
-  given-names: "Grassi"
+- family-names: "Grassi"
+  given-names: "Angela"
   orcid: "https://orcid.org/0000-0002-8313-8384"
-title: "Simple client-side encryption of personal information with Web Assembly"
-version: 1.0.0
+title: "Client-side encryption of sensitive information with WebAssembly to secure healthcare data"
+version: 2.0.0
 doi: 10.48550/arXiv.2312.17689
 date-released: 2023-12-28
 url: "https://github.com/mfalda/client-encdec"
 preferred-citation:
   type: article
   authors:
-  - family-names: "Marco"
-    given-names: "Falda"
+  - family-names: "Falda"
+    given-names: "Marco"
     orcid: "https://orcid.org/0000-0003-2642-519X"
-  - family-names: "Angela"
-    given-names: "Grassi"
+  - family-names: "Grassi"
+    given-names: "Angela"
     orcid: "https://orcid.org/0000-0002-8313-8384"
   doi: "10.48550/arXiv.2312.17689"
   journal: "arXiv preprint"

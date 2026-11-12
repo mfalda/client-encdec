@@ -6,326 +6,269 @@
   <title>Client EncDec example</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="https://cdn.plot.ly/plotly-2.20.0.min.js" charset="utf-8"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
-  <script src="statistics.min.js"></script>
   <link rel="stylesheet" href="https://www.w3schools.com/w3css/4/w3.css">
 </head>
 
 <body>
   <div class="w3-container w3-purple">
-    <h2>Input Form</h2>
+    <h2>Input Form (encryptText / decryptText / searchToken)</h2>
   </div>
 
-  <form class="w3-container">
+  <form class="w3-container" id="demoForm">
     <p>
-      <label>First Name</label>
-      <input class="w3-input" id="firstname" value="John" type="text">
+      <label>First Name (click to decrypt on focus, leave field to encrypt on blur)</label>
+      <input class="w3-input encrypted" id="firstname" name="firstname" value="John" type="text">
     </p>
     <p>
       <label>Last Name</label>
-      <input class="w3-input" id="lastname" value="Smith" type="text">
+      <input class="w3-input encrypted" id="lastname" name="lastname" value="Smith" type="text">
     </p>
+    <p>
+      <label>Search Prefix on First Name (<code>searchToken</code>)</label>
+      <input class="w3-input" id="searchPrefix" value="Joh" type="text">
+    </p>
+    <p id="searchResult" class="w3-small w3-text-dark-grey"></p>
   </form>
+
+  <div class="w3-container w3-purple">
+    <h2>Slot &amp; Key Lifecycle Demo (all exported v2 functions)</h2>
+  </div>
+  <div class="w3-container w3-small" id="lifecycleDemo"></div>
 
   <div class="w3-container w3-purple">
     <h2>Benchmarks</h2>
   </div>
 
   <div id="barPlot"></div>
-  <div id="messages">Running benchmarks ...</div>
+  <div id="messages" class="w3-container">Running benchmarks ...</div>
 
-  <script src="js/cryptojs-aes.min.js" charset="utf-8"></script>
-  <script src="js/cryptojs-mode-ctr.js" charset="utf-8"></script>
-  <script src="js/eax.min.js" charset="utf-8"></script>
-  <script src="js/siv.min.js" charset="utf-8"></script>
   <script type="module">
-    import init, { greeting, generateSalt, hashPassword, encryptText, decryptText } from "./pkg/client_encdec.js";
+    import init, {
+      generateDek,
+      generateSecret,
+      createSlot,
+      openSlot,
+      changePassword,
+      rotateSecret,
+      encryptText,
+      searchToken,
+      decryptText,
+      reencryptText
+    } from "./pkg/client_encdec.js";
+    import { encryptTextJS, decryptTextJS } from "./js/aes-gcm-siv.js";
 
-    init().then(() => {
-      greeting("Web Assembly works");
+    const PWD = "O&3p5#2";
+    const USER_ID = "demo";
+    const PREF_LEN = 3;
 
-      const PWD = 'O&3p5#2';
+    await init();
 
-      debugger;
-      var salt = generateSalt();
-      var key = hashPassword(PWD, salt);
+    // 1. generateSecret, generateDek, createSlot, openSlot
+    let secret = generateSecret();
+    let dek = generateDek();
+    const tKdf0 = performance.now();
+    let slot = createSlot(PWD, secret, USER_ID, dek);
+    let key = openSlot(PWD, secret, USER_ID, slot);
+    const kdfSec = ((performance.now() - tKdf0) / 2000).toFixed(2);
 
-      document.getElementById('firstname').value = encryptText(key, salt, document.getElementById('firstname').value, 3);
-      document.getElementById('lastname').value = encryptText(key, salt, document.getElementById('lastname').value, 3);
+    // 2. Demonstrate changePassword, rotateSecret, and reencryptText
+    const newPwd = "N3w$Passphrase!";
+    const slotAfterPwdChange = changePassword(PWD, newPwd, secret, USER_ID, slot);
+    const keyAfterPwdChange = openSlot(newPwd, secret, USER_ID, slotAfterPwdChange);
 
-      document.getElementById('firstname').onblur = (event) => {
-        document.getElementById('firstname').value = encryptText(key, salt, event.target.value, 3);
+    const newSecret = generateSecret();
+    const slotAfterSecretRot = rotateSecret(newPwd, secret, newSecret, USER_ID, slotAfterPwdChange);
+    const keyAfterSecretRot = openSlot(newPwd, newSecret, USER_ID, slotAfterSecretRot);
+
+    const sampleCt = encryptText(key, "John", PREF_LEN, "firstname");
+    const rotatedDek = generateDek();
+    const reencryptedCt = reencryptText(key, rotatedDek, sampleCt, PREF_LEN, "firstname");
+    const decryptedAfterRot = decryptText(rotatedDek, reencryptedCt, "firstname");
+
+    document.getElementById("lifecycleDemo").innerHTML = `
+      <p><b>1. generateSecret() &amp; generateDek():</b><br/>
+        <code>secret = ${secret}</code><br/>
+        <code>dek = ${dek}</code></p>
+      <p><b>2. createSlot(password, secret, "${USER_ID}", dek) &amp; openSlot(...):</b><br/>
+        <code>slot = ${slot}</code><br/>
+        Unwrapped DEK matches: <b>${key === dek}</b></p>
+      <p><b>3. changePassword(oldPwd, newPwd, secret, "${USER_ID}", slot):</b><br/>
+        <code>newSlot = ${slotAfterPwdChange}</code><br/>
+        DEK preserved without re-encrypting data: <b>${keyAfterPwdChange === dek}</b></p>
+      <p><b>4. rotateSecret(newPwd, oldSecret, newSecret, "${USER_ID}", newSlot):</b><br/>
+        <code>rotatedSlot = ${slotAfterSecretRot}</code><br/>
+        DEK preserved under new server secret: <b>${keyAfterSecretRot === dek}</b></p>
+      <p><b>5. reencryptText(oldDek, newDek, ct, ${PREF_LEN}, "firstname") (DEK rotation / user revocation):</b><br/>
+        <code>old ct = ${sampleCt}</code><br/>
+        <code>new ct = ${reencryptedCt}</code><br/>
+        Decrypted with new DEK: <b>${decryptedAfterRot}</b></p>
+    `;
+
+    // 3. Interactive form inputs (encryptText / decryptText / searchToken)
+    function updateSearchPreview() {
+      const fnVal = document.getElementById("firstname").value;
+      const q = document.getElementById("searchPrefix").value;
+      const tok = searchToken(key, q, PREF_LEN, "firstname");
+      const matches = fnVal.startsWith(tok);
+      document.getElementById("searchResult").innerHTML =
+        `<code>searchToken(key, "${q}", ${PREF_LEN}, "firstname")</code> = <code>${tok}</code> &rarr; matches encrypted First Name: <b>${matches}</b>`;
+    }
+
+    document.querySelectorAll("input.encrypted").forEach((el) => {
+      el.value = encryptText(key, el.value, PREF_LEN, el.name);
+      el.onblur = (event) => {
+        event.target.value = encryptText(key, event.target.value, PREF_LEN, event.target.name);
+        updateSearchPreview();
       };
-      document.getElementById('firstname').onfocus = (event) => {
-        document.getElementById('firstname').value = decryptText(key, event.target.value, 3);
+      el.onfocus = (event) => {
+        event.target.value = decryptText(key, event.target.value, event.target.name);
       };
-
-      document.getElementById('lastname').onblur = (event) => {
-        document.getElementById('lastname').value = encryptText(key, salt, event.target.value, 3);
-      };
-      document.getElementById('lastname').onfocus = (event) => {
-        document.getElementById('lastname').value = decryptText(key, event.target.value, 3);
-      };
-
-      let labels = [50, 100, 150, 200, 250];//, 5000, 10000];
-
-      const REPETITIONS = 10;
-
-      var msgDiv = document.getElementById("messages");
- 
-      msgDiv.innerHTML = '<hr/><p>Benchmarking WASM';
-      let benchAvgTimesWASM = [];
-      let benchStdErrTimesWASM = [];
-
-      Promise.all(labels.map(k => {
-          document.body.style.cursor = 'progress';
-          benchmark(key, salt, REPETITIONS, k, true).then((resWASM) => {
-            //console.log(k, JSON.stringify(resWASM));
-            msgDiv.innerHTML += `- benchmarking WASM ${k} words: ${resWASM.avgTime} ± ${resWASM.stdErrTime}<br/>`; //+ JSON.stringify(resWASM);
-            benchAvgTimesWASM.push(resWASM.avgTime);
-            benchStdErrTimesWASM.push(resWASM.stdErrTime);
-            document.body.style.cursor = 'default';
-          })
-        })
-      ).then(results => {
-        msgDiv.innerHTML += '<hr/><p>Benchmarking JS';
-        let benchAvgTimesJS = [];
-        let benchStdErrTimesJS = [];
-        Promise.all(labels.map(k => {
-            document.body.style.cursor = 'progress';
-            benchmark(key, salt, REPETITIONS, k, false).then((resJS) => {
-              //console.log(k, JSON.stringify(resJS));
-              msgDiv.innerHTML += `- benchmarking JavaScript ${k} words: ${resJS.avgTime} ± ${resJS.stdErrTime}<br/>`; //+ JSON.stringify(resJS)};
-              benchAvgTimesJS.push(resJS.avgTime);
-              benchStdErrTimesJS.push(resJS.stdErrTime);
-              document.body.style.cursor = 'default';
-            });
-          })
-        ).then(results => {
-          plotBars(labels, 'WASM', 'JS',
-            benchAvgTimesWASM,
-            benchAvgTimesJS,
-            benchStdErrTimesWASM,
-            benchStdErrTimesJS
-          );
-        })
-      })
     });
+    document.getElementById("searchPrefix").oninput = updateSearchPreview;
+    updateSearchPreview();
 
-    function plotBars(labels, name1, name2, data1, data2, se1, se2) {
-      var trace1 = {
-        x: data1,
-        y: labels,
-        name: name1,
-        orientation: 'h',
-        error_x: {
-          type: 'data',
-          array: se1,
-          visible: true
-        },
-        marker: {
-          color: 'rgba(55,128,191,0.6)',
-          width: 1
-        },
-        type: 'bar'
-      };
+    // 4. Benchmarks (30 runs, median & IQR per name)
+    const labels = [50, 100, 150, 200, 250];
+    const REPETITIONS = 30;
+    const msgDiv = document.getElementById("messages");
+    msgDiv.innerHTML = `<hr/><p>Key derivation (Argon2id): ${kdfSec} s</p><p>Benchmarking WASM (${REPETITIONS} runs)...</p>`;
 
-      var trace2 = {
-        x: data2,
-        y: labels,
-        name: name2,
-        orientation: 'h',
-        type: 'bar',
-        error_x: {
-          type: 'data',
-          array: se2,
-          visible: true
-        },
-        marker: {
-          color: 'rgba(255,153,51,0.6)',
-          width: 1
-        }
-      };
+    const wasmMedians = [], wasmIqrLow = [], wasmIqrHigh = [];
+    const jsMedians = [], jsIqrLow = [], jsIqrHigh = [];
 
-      var layout = {
-        title: 'Encoding / decoding benchmark',
-        xaxis: {
-          type: 'log',
-          autorange: true,
-          title: {
-            text: 'milliseconds (log)'
-          }
-        },
-        yaxis: {
-          autorange: true,
-          title: {
-            text: '# words'
-          }
-        }
-        //barmode: 'stack'
-      };
-
-      Plotly.newPlot('barPlot', [trace1, trace2], layout);
+    document.body.style.cursor = "progress";
+    for (const k of labels) {
+      await new Promise((r) => setTimeout(r, 10));
+      const resWASM = benchmark(key, REPETITIONS, k, true);
+      msgDiv.innerHTML += `- WASM ${k} names: median ${resWASM.median.toFixed(2)} µs/name (IQR ${resWASM.q25.toFixed(2)}–${resWASM.q75.toFixed(2)} µs)<br/>`;
+      wasmMedians.push(resWASM.median);
+      wasmIqrLow.push(resWASM.median - resWASM.q25);
+      wasmIqrHigh.push(resWASM.q75 - resWASM.median);
     }
 
-    function encryptTextJS(key, salt, text, pref_len) {
-      var sivKey = '';
-      var suffix = 'PAtIENT ' + '0'.padStart(5, 0);
-      sivKey = CryptoJS.enc.Hex.parse(key + '|' + suffix);
-
-      var siv = CryptoJS.SIV.create(sivKey);
-
-      var prefix = '';
-
-      var text1 = text.substring(0, pref_len);
-      var text2 = '';
-
-      if (text.length === 3)
-        text1 = text;
-      else if (text.length > 3) {
-        text1 += text.substring(text.length - pref_len);
-        text2 = text.substring(pref_len, text.length - pref_len);
-      }
-
-      var res = siv.encrypt(CryptoJS.enc.Utf8.parse(text1)).toString();
-      var suffix1 = name + '|' + salt;
-      var eax1 = CryptoJS.EAX.create(CryptoJS.enc.Hex.parse(key + '|' + suffix1));
-      var variablePart = eax1.encrypt(CryptoJS.enc.Utf8.parse(text2), salt).toString();
-
-      return res + "g0" + salt + "g0" + variablePart;
+    msgDiv.innerHTML += `<hr/><p>Benchmarking pure JavaScript AES-256-GCM-SIV (${REPETITIONS} runs)...</p>`;
+    for (const k of labels) {
+      await new Promise((r) => setTimeout(r, 10));
+      const resJS = benchmark(key, REPETITIONS, k, false);
+      msgDiv.innerHTML += `- JS ${k} names: median ${resJS.median.toFixed(2)} µs/name (IQR ${resJS.q25.toFixed(2)}–${resJS.q75.toFixed(2)} µs)<br/>`;
+      jsMedians.push(resJS.median);
+      jsIqrLow.push(resJS.median - resJS.q25);
+      jsIqrHigh.push(resJS.q75 - resJS.median);
     }
+    document.body.style.cursor = "default";
 
-    function decryptTextJS(key, text, pref_len) {
-      if (!text)
-        return '*****';
+    plotBars(labels, "WASM", "JS", wasmMedians, jsMedians, wasmIqrLow, wasmIqrHigh, jsIqrLow, jsIqrHigh);
 
-      var pos = text.indexOf('g', 3);
-      var suffix = '';
-      var suffix1 = '';
-      var text1 = '';
-      var text2 = '';
-      var salt = '';
-
-      if (pos >= 0) {
-        var pos1 = text.indexOf('g', pos + 1);
-        suffix = 'PAtIENT ' + '0'.padStart(5, '0');
-        if (pos1 >= 0)
-          text2 = text.substring(pos1 + 2);
+    function quantile(sorted, q) {
+      const pos = (sorted.length - 1) * q;
+      const base = Math.floor(pos);
+      const rest = pos - base;
+      if (sorted[base + 1] !== undefined) {
+        return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
       }
-
-      var keyBytes = CryptoJS.enc.Hex.parse(key + '|' + suffix);
-      var siv = CryptoJS.SIV.create(keyBytes);
-      var plain = text;
-      try {
-        var text1 = text.substring(prefix, pos);
-        var salt = text.substring(pos + 2, pos1);
-        suffix1 = name + '|' + nonce;
-        var keyBytes1 = CryptoJS.enc.Hex.parse(key + '|' + suffix1);
-        var eax1 = CryptoJS.EAX.create(keyBytes1);
-        plain1 = siv.decrypt(CryptoJS.enc.Hex.parse(text1));
-        plain2 = eax1.decrypt(CryptoJS.enc.Hex.parse(text2), CryptoJS.enc.Hex.parse(salt));
-        if (!plain1 || !plain2)
-          plain = '*****';
-        else
-          plain = plain1.toString(CryptoJS.enc.Utf8).substring(0, pref_len)
-            + plain2.toString(CryptoJS.enc.Utf8)
-            + plain1.toString(CryptoJS.enc.Utf8).substring(pref_len);
-      } catch (e) {
-        plain = '*****';
-      }
-
-      return plain;
+      return sorted[base];
     }
 
     function generateNameList(N) {
-      let firstNames = ['James', 'Robert', 'John', 'Michael', 'David', 'William', 'Richard', 'Joseph', 'Thomas', 'Christopher', 'Mary', 'Patricia', 'Jennifer', 'Linda', 'Elizabeth', 'Barbara', 'Susan', 'Jessica', 'Sarah', 'Karen'];
-      let lastNames = ['Smith', 'Johnson', 'Williams', 'Jones', 'Brown', 'Garcia', 'Miller', 'Davis', 'Rodriguez', 'Martinez'];
-
-      let result = [];
+      const firstNames = ["James", "Robert", "John", "Michael", "David", "William", "Richard", "Joseph", "Thomas", "Christopher", "Mary", "Patricia", "Jennifer", "Linda", "Elizabeth", "Barbara", "Susan", "Jessica", "Sarah", "Karen"];
+      const lastNames = ["Smith", "Johnson", "Williams", "Jones", "Brown", "Garcia", "Miller", "Davis", "Rodriguez", "Martinez"];
+      const result = [];
       for (let i = 0; i < N; i++) {
-        let indxF = Math.floor((Math.random() * firstNames.length));
-        let indxL = Math.floor((Math.random() * lastNames.length));
-        let firstName = firstNames[indxF];
-        let lastName = lastNames[indxL];
+        const firstName = firstNames[Math.floor(Math.random() * firstNames.length)];
+        const lastName = lastNames[Math.floor(Math.random() * lastNames.length)];
         result.push(`${firstName} ${lastName}`);
       }
       return result;
     }
 
-    function benchmark(key, salt, repetitions, totTexts, inWASM) {
-      return new Promise((resolve, reject) => {
-        //let encodeTimes = [];
-        let times = [];
-        //let encodeMemory = [];
-        let memory = [];
-        let data = [];
-        let enc = '', dec = '';
+    function benchmark(key, repetitions, totTexts, inWASM) {
+      const perNameUs = [];
+      const names = generateNameList(totTexts);
 
-        let str = generateNameList(totTexts);
-        for (let i = 0; i < repetitions; i++) {
-          let t0 = 0, m0 = 0;
-          if (window.navigator.userAgent.indexOf("Chrome") != -1 && window.performance && performance.memory) {
-            t0 = performance.now();
-            m0 = performance.memory.usedJSHeapSize;
+      for (let i = 0; i < repetitions; i++) {
+        const t0 = performance.now();
+        for (let j = 0; j < totTexts; j++) {
+          let enc, dec;
+          if (inWASM) {
+            enc = encryptText(key, names[j], PREF_LEN, "name");
+            dec = decryptText(key, enc, "name");
+          } else {
+            enc = encryptTextJS(key, names[j], PREF_LEN, "name");
+            dec = decryptTextJS(key, enc, "name");
           }
-          for (let j = 0; j < totTexts; j++) {
-            if (inWASM)
-              enc = encryptText(key, salt, str[j], 3);
-            else
-              enc = encryptTextJS(key, salt, str[j], 3);
-
-            if (inWASM)
-              dec = decryptText(key, enc, 3);              
-            else
-              dec = decryptTextJS(key, enc, 3);
-              
-            if (str[j] !== dec)
-              console.log(`${str[j]} != ${dec}`);
-          }
-          if (window.navigator.userAgent.indexOf("Chrome") != -1 && window.performance && performance.memory) {
-            let t1 = performance.now();
-            let m1 = performance.memory.usedJSHeapSize;
-            times.push(t1 - t0);
-            memory.push(m1 - m0);
-            data.push({ ID: i + 1, time: t1 - t0, memory: m1 - m0 });          
+          if (names[j] !== dec) {
+            throw new Error(`Mismatch: ${names[j]} != ${dec}`);
           }
         }
+        const elapsedUs = (performance.now() - t0) * 1000.0;
+        perNameUs.push(elapsedUs / totTexts);
+      }
 
-        var columns = {
-          ID: 'ordinal',
-          time: 'interval',
-          memory: 'interval',
-        };
+      perNameUs.sort((a, b) => a - b);
+      return {
+        median: quantile(perNameUs, 0.5),
+        q25: quantile(perNameUs, 0.25),
+        q75: quantile(perNameUs, 0.75)
+      };
+    }
 
-        let stats = new Statistics(data, columns);
+    function plotBars(labels, name1, name2, data1, data2, errMinus1, errPlus1, errMinus2, errPlus2) {
+      const trace1 = {
+        x: data1,
+        y: labels,
+        name: name1,
+        orientation: "h",
+        error_x: {
+          type: "data",
+          symmetric: false,
+          array: errPlus1,
+          arrayminus: errMinus1,
+          visible: true
+        },
+        marker: {
+          color: "rgba(55,128,191,0.6)",
+          width: 1
+        },
+        type: "bar"
+      };
 
-        //let avgEncodeTime = encodeTimes.reduce((a, b) => a + b) / N;
-        let avgTime = stats.arithmeticMean("time");
-        //let avgEncodeMemory = encodeMemory.reduce((a, b) => a + b) / N;
-        let avgMemory = stats.arithmeticMean("memory");
+      const trace2 = {
+        x: data2,
+        y: labels,
+        name: name2,
+        orientation: "h",
+        type: "bar",
+        error_x: {
+          type: "data",
+          symmetric: false,
+          array: errPlus2,
+          arrayminus: errMinus2,
+          visible: true
+        },
+        marker: {
+          color: "rgba(255,153,51,0.6)",
+          width: 1
+        }
+      };
 
-        /*let stdErrEncodeTime =
-          Math.sqrt(
-            encodeTimes.map(x => Math.pow(x - avgEncodeTime, 2)).reduce((a, b) => a + b)
-          ) / Math.sqrt(N);*/
-        let stdErrTime = stats.standardDeviation("time") / Math.sqrt(repetitions * totTexts);
-        /*let stdErrEncodeMemory =
-          Math.sqrt(
-            encodeMemory.map(x => Math.pow(x - avgEncodeMemory, 2)).reduce((a, b) => a + b)
-          ) / Math.sqrt(N);*/
-        let stdErrMemory = stats.standardDeviation("memory") / Math.sqrt(repetitions * totTexts);
+      const layout = {
+        title: "Encoding / decoding benchmark (time per name)",
+        xaxis: {
+          type: "log",
+          autorange: true,
+          title: {
+            text: "microseconds per name (log)"
+          }
+        },
+        yaxis: {
+          autorange: true,
+          title: {
+            text: "names"
+          }
+        }
+      };
 
-        resolve({
-          //avgEncodeTime: avgEncodeTime,
-          avgTime: avgTime,
-          //avgEncodeMemory: avgEncodeMemory,
-          avgMemory: avgMemory,
-          //stdErrEncodeTime: stdErrEncodeTime,
-          stdErrTime: stdErrTime,
-          //stdErrEncodeMemory: stdErrEncodeMemory,
-          stdErrMemory: stdErrMemory
-        });
-      });
+      Plotly.newPlot("barPlot", [trace1, trace2], layout);
     }
   </script>
 </body>

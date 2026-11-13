@@ -269,7 +269,29 @@ function aadSuffix(field, prefixCt) {
   return out;
 }
 
-export function encryptTextJS(keyHex, text, prefLen, field) {
+// Suffix padding (ISO/IEC 7816-4), identical to the Rust implementation.
+export const DEFAULT_PAD_BLOCK = 32;
+const MAX_PAD_BLOCK = 4096;
+
+function pad(bytes, block) {
+  const target = Math.ceil((bytes.length + 1) / block) * block;
+  const out = new Uint8Array(target); // zero-filled
+  out.set(bytes, 0);
+  out[bytes.length] = 0x80;
+  return out;
+}
+
+function unpad(bytes) {
+  let n = bytes.length;
+  while (n > 0 && bytes[n - 1] === 0) n--;
+  if (n === 0 || bytes[n - 1] !== 0x80) throw new Error("padding non valido");
+  return bytes.subarray(0, n - 1);
+}
+
+export function encryptTextJS(keyHex, text, prefLen, field, padBlock = DEFAULT_PAD_BLOCK) {
+  if (!Number.isInteger(padBlock) || padBlock < 1 || padBlock > MAX_PAD_BLOCK) {
+    throw new Error("pad_block fuori limite (1..4096)");
+  }
   const key = hexDecode(keyHex);
   if (key.length !== 32) throw new Error("la chiave deve essere di 32 byte");
   const rk = aes256ExpandKey(key);
@@ -277,12 +299,14 @@ export function encryptTextJS(keyHex, text, prefLen, field) {
   const pct = gcmSivEncrypt(rk, DET_NONCE, aadPrefix(field), te.encode(p));
   const nonce = new Uint8Array(12);
   globalThis.crypto.getRandomValues(nonce);
-  const sct = gcmSivEncrypt(rk, nonce, aadSuffix(field, pct), te.encode(s));
-  return `v2|${hexEncode(pct)}|${hexEncode(nonce)}|${hexEncode(sct)}`;
+  const sct = gcmSivEncrypt(rk, nonce, aadSuffix(field, pct), pad(te.encode(s), padBlock));
+  return `v2.${hexEncode(pct)}.${hexEncode(nonce)}.${hexEncode(sct)}`;
 }
 
 export function decryptTextJS(keyHex, ct, field) {
-  const parts = ct.split("|");
+  // Values written by v2.0.0 use "|" as separator and have an unpadded suffix.
+  const legacy = ct.includes("|");
+  const parts = ct.split(legacy ? "|" : ".");
   if (parts.length !== 4 || parts[0] !== "v2") throw new Error("formato del cifrato non riconosciuto");
   const pct = hexDecode(parts[1]);
   const nonce = hexDecode(parts[2]);
@@ -292,6 +316,7 @@ export function decryptTextJS(keyHex, ct, field) {
   if (key.length !== 32) throw new Error("la chiave deve essere di 32 byte");
   const rk = aes256ExpandKey(key);
   const p = gcmSivDecrypt(rk, DET_NONCE, aadPrefix(field), pct);
-  const s = gcmSivDecrypt(rk, nonce, aadSuffix(field, pct), sct);
+  let s = gcmSivDecrypt(rk, nonce, aadSuffix(field, pct), sct);
+  if (!legacy) s = unpad(s);
   return td.decode(p) + td.decode(s);
 }

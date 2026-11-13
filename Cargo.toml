@@ -1,6 +1,6 @@
 [package]
 name = "client-encdec"
-version = "2.0.0"
+version = "2.1.0"
 authors = ["M. Falda <marco.falda@unipd.it>", "A. Grassi <angela.grassi@iov.veneto.it>"]
 edition = "2021"
 description = "A package for encrypting and decrypting texts in the browser."

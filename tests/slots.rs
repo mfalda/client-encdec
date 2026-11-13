@@ -75,7 +75,7 @@ fn setup() -> (String, String, String) { (generate_dek_core(), generate_secret_c
     assert_eq!(decrypt_core(&leaver_dek, &before, "name").unwrap(), "dato vecchio");
     // rotation: new DEK, re-encrypt, new slots for the remaining users
     let new_dek = generate_dek_core();
-    let after = reencrypt_core(&dek, &new_dek, &before, 3, "name").unwrap();
+    let after = reencrypt_core(&dek, &new_dek, &before, 3, "name", 32).unwrap();
     let new_data = encrypt_core(&new_dek, "dato nuovo", 3, "name").unwrap();
     assert!(decrypt_core(&leaver_dek, &after, "name").is_err());     // re-encrypted data: no
     assert!(decrypt_core(&leaver_dek, &new_data, "name").is_err());  // new data: no

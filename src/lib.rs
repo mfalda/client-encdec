@@ -1,7 +1,8 @@
 #![allow(non_snake_case)]
 //! client-encdec v2: prefix-searchable client-side encryption with a DEK/KEK hierarchy.
 //!
-//! Data   : "v2|<prefix_ct_hex>|<nonce_hex>|<suffix_ct_hex>"   (encrypted with the DEK)
+//! Data   : "v2.<prefix_ct_hex>.<nonce_hex>.<suffix_ct_hex>"   (encrypted with the DEK;
+//!           v2.0.0 values, with "|" as separator and no padding, can still be decrypted)
 //! Slot   : "slot1|m=..,t=..,p=..|<salt_hex>|<nonce_hex>|<wrapped_dek_hex>"  (one per user)
 //!
 //! KEK = Argon2id(password, salt, secret)   -- `secret` is kept by the web server, NOT in the DB.
@@ -13,7 +14,12 @@ use argon2::{Config, ThreadMode, Variant, Version};
 use rand::{rngs::OsRng, RngCore};
 use wasm_bindgen::prelude::*;
 
+
 const FORMAT: &str = "v2";
+const SEP: char = '.'; // safe in wikitext and SMW annotations ('|' is not)
+/// Suffix padding block (bytes). The padded plaintext length is a multiple of this value.
+pub const DEFAULT_PAD_BLOCK: usize = 32;
+const MAX_PAD_BLOCK: usize = 4096;
 const SLOT_FORMAT: &str = "slot1";
 const DET_NONCE: [u8; 12] = [0u8; 12]; // fixed nonce: deterministic prefix (RFC 8452 leaks equality only)
 const MIN_SECRET_BYTES: usize = 16;
@@ -29,7 +35,7 @@ pub const KDF_DEFAULT: KdfParams = KdfParams { mem_kib: 65536, iters: 10, lanes:
 pub const KDF_FAST: KdfParams = KdfParams { mem_kib: 256, iters: 1, lanes: 1 };
 
 impl KdfParams {
-    fn to_field(&self) -> String { format!("m={},t={},p={}", self.mem_kib, self.iters, self.lanes) }
+    fn to_field(self) -> String { format!("m={},t={},p={}", self.mem_kib, self.iters, self.lanes) }
     fn from_field(s: &str) -> Result<Self, String> {
         let bad = || "parametri KDF non validi".to_string();
         let v: Vec<&str> = s.split(',').collect();
@@ -88,7 +94,7 @@ pub fn create_slot_with(pwd: &str, secret_hex: &str, user_id: &str, dek_hex: &st
     let mut nonce = [0u8; 12]; OsRng.fill_bytes(&mut nonce);
     let kek = derive_kek(pwd, &salt, &secret, p)?;
     let c = Aes256GcmSiv::new_from_slice(&kek).map_err(|_| "chiave non valida".to_string())?;
-    let (params, salt_hex) = (p.to_field(), hex::encode(salt));
+    let (params, salt_hex) = ((*p).to_field(), hex::encode(salt));
     let ct = c.encrypt(Nonce::from_slice(&nonce), Payload { msg: &dek, aad: &slot_aad(user_id, &params, &salt_hex) })
         .map_err(|_| "cifratura dello slot fallita".to_string())?;
     Ok(format!("{SLOT_FORMAT}|{params}|{salt_hex}|{}|{}", hex::encode(nonce), hex::encode(ct)))
@@ -132,7 +138,7 @@ fn cipher(key_hex: &str) -> Result<Aes256GcmSiv, String> {
 
 /// Splits after `pref_len` Unicode characters (never inside a UTF-8 sequence).
 fn split_chars(text: &str, pref_len: usize) -> (&str, &str) {
-    let idx = text.char_indices().nth(pref_len).map(|(i, _)| i).unwrap_or(text.len());
+    let idx = text.char_indices().nth(pref_len).map_or(text.len(), |(i, _)| i);
     text.split_at(idx)
 }
 
@@ -143,27 +149,57 @@ fn aad_suffix(field: &str, prefix_ct: &[u8]) -> Vec<u8> {
     a
 }
 
-pub fn encrypt_core(key_hex: &str, text: &str, pref_len: usize, field: &str) -> Result<String, String> {
+/// ISO/IEC 7816-4 padding: append 0x80, then zeros up to a multiple of `block`.
+/// Always applied (at least the marker), so an empty value is as long as one block.
+fn pad(msg: &[u8], block: usize) -> Vec<u8> {
+    let mut v = Vec::with_capacity(msg.len() + block);
+    v.extend_from_slice(msg);
+    v.push(0x80);
+    let target = v.len().div_ceil(block) * block;
+    v.resize(target, 0);
+    v
+}
+
+fn unpad(mut v: Vec<u8>) -> Result<Vec<u8>, String> {
+    while v.last() == Some(&0) { v.pop(); }
+    if v.pop() != Some(0x80) { return Err("padding non valido".into()); }
+    Ok(v)
+}
+
+/// Encrypts `text`. The first `pref_len` characters are encrypted deterministically (searchable);
+/// the rest is padded to a multiple of `pad_block` bytes and encrypted with a fresh random nonce.
+pub fn encrypt_padded_core(key_hex: &str, text: &str, pref_len: usize, field: &str, pad_block: usize) -> Result<String, String> {
+    if pad_block == 0 || pad_block > MAX_PAD_BLOCK { return Err("pad_block fuori limite (1..4096)".into()); }
     let c = cipher(key_hex)?;
     let (p, s) = split_chars(text, pref_len);
     let pct = c.encrypt(Nonce::from_slice(&DET_NONCE), Payload { msg: p.as_bytes(), aad: &aad_prefix(field) })
         .map_err(|_| "cifratura prefisso fallita".to_string())?;
     let mut nonce = [0u8; 12]; OsRng.fill_bytes(&mut nonce);
-    let sct = c.encrypt(Nonce::from_slice(&nonce), Payload { msg: s.as_bytes(), aad: &aad_suffix(field, &pct) })
+    let sct = c.encrypt(Nonce::from_slice(&nonce), Payload { msg: &pad(s.as_bytes(), pad_block), aad: &aad_suffix(field, &pct) })
         .map_err(|_| "cifratura suffisso fallita".to_string())?;
-    Ok(format!("{FORMAT}|{}|{}|{}", hex::encode(&pct), hex::encode(nonce), hex::encode(&sct)))
+    Ok(format!("{FORMAT}{SEP}{}{SEP}{}{SEP}{}", hex::encode(&pct), hex::encode(nonce), hex::encode(&sct)))
 }
 
-pub fn search_token_core(key_hex: &str, prefix: &str, pref_len: usize, field: &str) -> Result<String, String> {
+pub fn encrypt_core(key_hex: &str, text: &str, pref_len: usize, field: &str) -> Result<String, String> {
+    encrypt_padded_core(key_hex, text, pref_len, field, DEFAULT_PAD_BLOCK)
+}
+
+/// Beginning of the ciphertext of `prefix`, for `LIKE 'token%'` queries.
+/// `max_chars` > 0 truncates the token (e.g. 40 for SMW Text properties); 0 = no limit.
+pub fn search_token_core(key_hex: &str, prefix: &str, pref_len: usize, field: &str, max_chars: usize) -> Result<String, String> {
     let c = cipher(key_hex)?;
     let (p, _) = split_chars(prefix, pref_len);
     let pct = c.encrypt(Nonce::from_slice(&DET_NONCE), Payload { msg: p.as_bytes(), aad: &aad_prefix(field) })
         .map_err(|_| "cifratura prefisso fallita".to_string())?;
-    Ok(format!("{FORMAT}|{}|", hex::encode(pct)))
+    let mut token = format!("{FORMAT}{SEP}{}{SEP}", hex::encode(pct));
+    if max_chars > 0 && token.len() > max_chars { token.truncate(max_chars); } // ASCII only
+    Ok(token)
 }
 
 pub fn decrypt_core(key_hex: &str, ct: &str, field: &str) -> Result<String, String> {
-    let parts: Vec<&str> = ct.split('|').collect();
+    // Values written by v2.0.0 use '|' as separator and have an unpadded suffix: still readable.
+    let legacy = ct.contains('|');
+    let parts: Vec<&str> = ct.split(if legacy { '|' } else { SEP }).collect();
     if parts.len() != 4 || parts[0] != FORMAT { return Err("formato del cifrato non riconosciuto".into()); }
     let pct = hex_dec(parts[1], "prefisso")?;
     let nonce = hex_dec(parts[2], "nonce")?;
@@ -175,14 +211,15 @@ pub fn decrypt_core(key_hex: &str, ct: &str, field: &str) -> Result<String, Stri
     let s = c.decrypt(Nonce::from_slice(&nonce), Payload { msg: &sct, aad: &aad_suffix(field, &pct) })
         .map_err(|_| "chiave errata o dati alterati".to_string())?;
     let mut out = String::from_utf8(p).map_err(|_| "UTF-8 non valido".to_string())?;
+    let s = if legacy { s } else { unpad(s)? };
     out.push_str(&String::from_utf8(s).map_err(|_| "UTF-8 non valido".to_string())?);
     Ok(out)
 }
 
 /// Re-encrypts one value under a new DEK (used when a user is revoked).
-pub fn reencrypt_core(old_key: &str, new_key: &str, ct: &str, pref_len: usize, field: &str) -> Result<String, String> {
+pub fn reencrypt_core(old_key: &str, new_key: &str, ct: &str, pref_len: usize, field: &str, pad_block: usize) -> Result<String, String> {
     let plain = decrypt_core(old_key, ct, field)?;
-    encrypt_core(new_key, &plain, pref_len, field)
+    encrypt_padded_core(new_key, &plain, pref_len, field, pad_block)
 }
 
 // ---------------------------------------------------------------- WASM bindings (errors -> JS exceptions)
@@ -195,7 +232,7 @@ fn js<T>(r: Result<T, String>) -> Result<T, JsError> { r.map_err(|e| JsError::ne
 #[wasm_bindgen] pub fn openSlot(password: &str, secret: &str, userId: &str, slot: &str) -> Result<String, JsError> { js(open_slot_core(password, secret, userId, slot)) }
 #[wasm_bindgen] pub fn changePassword(oldPassword: &str, newPassword: &str, secret: &str, userId: &str, slot: &str) -> Result<String, JsError> { js(change_password_with(oldPassword, newPassword, secret, userId, slot, &KDF_DEFAULT)) }
 #[wasm_bindgen] pub fn rotateSecret(password: &str, oldSecret: &str, newSecret: &str, userId: &str, slot: &str) -> Result<String, JsError> { js(rotate_secret_with(password, oldSecret, newSecret, userId, slot, &KDF_DEFAULT)) }
-#[wasm_bindgen] pub fn encryptText(key: &str, text: &str, prefLen: usize, field: &str) -> Result<String, JsError> { js(encrypt_core(key, text, prefLen, field)) }
-#[wasm_bindgen] pub fn searchToken(key: &str, prefix: &str, prefLen: usize, field: &str) -> Result<String, JsError> { js(search_token_core(key, prefix, prefLen, field)) }
+#[wasm_bindgen] pub fn encryptText(key: &str, text: &str, prefLen: usize, field: &str, padBlock: Option<usize>) -> Result<String, JsError> { js(encrypt_padded_core(key, text, prefLen, field, padBlock.unwrap_or(DEFAULT_PAD_BLOCK))) }
+#[wasm_bindgen] pub fn searchToken(key: &str, prefix: &str, prefLen: usize, field: &str, maxChars: Option<usize>) -> Result<String, JsError> { js(search_token_core(key, prefix, prefLen, field, maxChars.unwrap_or(0))) }
 #[wasm_bindgen] pub fn decryptText(key: &str, ct: &str, field: &str) -> Result<String, JsError> { js(decrypt_core(key, ct, field)) }
-#[wasm_bindgen] pub fn reencryptText(oldKey: &str, newKey: &str, ct: &str, prefLen: usize, field: &str) -> Result<String, JsError> { js(reencrypt_core(oldKey, newKey, ct, prefLen, field)) }
+#[wasm_bindgen] pub fn reencryptText(oldKey: &str, newKey: &str, ct: &str, prefLen: usize, field: &str, padBlock: Option<usize>) -> Result<String, JsError> { js(reencrypt_core(oldKey, newKey, ct, prefLen, field, padBlock.unwrap_or(DEFAULT_PAD_BLOCK))) }

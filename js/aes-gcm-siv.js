@@ -269,6 +269,15 @@ function aadSuffix(field, prefixCt) {
   return out;
 }
 
+// Search normalisation, identical to `normalize_search_core` in Rust (CirrusSearch rule with NFKD):
+// NFKD, upper case, lower case, remove combining marks, NFC, then _ - ' ’ ʼ and all white space
+// (Unicode White_Space, as Rust's char::is_whitespace) are removed.
+export function normalizeSearchJS(text) {
+  return text.normalize("NFKD").toUpperCase().toLowerCase()
+    .replace(/\p{M}/gu, "").normalize("NFC")
+    .replace(/[_\-'’ʼ]|\p{White_Space}/gu, "");
+}
+
 // Suffix padding (ISO/IEC 7816-4), identical to the Rust implementation.
 export const DEFAULT_PAD_BLOCK = 32;
 const MAX_PAD_BLOCK = 4096;

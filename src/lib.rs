@@ -222,6 +222,26 @@ pub fn reencrypt_core(old_key: &str, new_key: &str, ct: &str, pref_len: usize, f
     encrypt_padded_core(new_key, &plain, pref_len, field, pad_block)
 }
 
+// ---------------------------------------------------------------- search normalisation
+
+/// Normalisation for search terms, after the accent-removal rule of CirrusSearch (MediaWiki):
+/// NFKD, upper case, lower case, remove combining marks, NFC, then `_ - ' ’ ʼ` and all white
+/// space are removed ("De Luca", "De-Luca" and "D'Angelo" become "deluca", "deluca", "dangelo").
+/// (CirrusSearch uses NFD and turns the separators into spaces; NFKD also folds ligatures and
+/// full-width letters. Removing the spaces is our choice: only the search label is affected.)
+/// The JavaScript twin is `normalizeSearchJS`: the two must return the same string.
+/// It is meant for search labels and for filtering decrypted values, NOT for the stored text.
+pub fn normalize_search_core(text: &str) -> String {
+    use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+    let lowered = text.nfkd().collect::<String>().to_uppercase().to_lowercase();
+    lowered
+        .chars()
+        .filter(|c| !is_combining_mark(*c))
+        .nfc()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '_' | '-' | '\'' | '\u{2019}' | '\u{02BC}'))
+        .collect()
+}
+
 // ---------------------------------------------------------------- WASM bindings (errors -> JS exceptions)
 
 fn js<T>(r: Result<T, String>) -> Result<T, JsError> { r.map_err(|e| JsError::new(&e)) }
@@ -235,4 +255,5 @@ fn js<T>(r: Result<T, String>) -> Result<T, JsError> { r.map_err(|e| JsError::ne
 #[wasm_bindgen] pub fn encryptText(key: &str, text: &str, prefLen: usize, field: &str, padBlock: Option<usize>) -> Result<String, JsError> { js(encrypt_padded_core(key, text, prefLen, field, padBlock.unwrap_or(DEFAULT_PAD_BLOCK))) }
 #[wasm_bindgen] pub fn searchToken(key: &str, prefix: &str, prefLen: usize, field: &str, maxChars: Option<usize>) -> Result<String, JsError> { js(search_token_core(key, prefix, prefLen, field, maxChars.unwrap_or(0))) }
 #[wasm_bindgen] pub fn decryptText(key: &str, ct: &str, field: &str) -> Result<String, JsError> { js(decrypt_core(key, ct, field)) }
+#[wasm_bindgen] pub fn normalizeSearch(text: &str) -> String { normalize_search_core(text) }
 #[wasm_bindgen] pub fn reencryptText(oldKey: &str, newKey: &str, ct: &str, prefLen: usize, field: &str, padBlock: Option<usize>) -> Result<String, JsError> { js(reencrypt_core(oldKey, newKey, ct, prefLen, field, padBlock.unwrap_or(DEFAULT_PAD_BLOCK))) }

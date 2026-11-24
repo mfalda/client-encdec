@@ -24,6 +24,8 @@ aes-gcm-siv = "0.11.1"
 hex = "0.4"
 rand = "0.8.5"
 unicode-normalization = "0.1"
+hmac = "0.12"
+sha2 = "0.10"
 rust-argon2 = { version = "1.0.0", default-features = false } # to be able to compile in WASM
 
 [dev-dependencies]

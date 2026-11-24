@@ -242,6 +242,36 @@ pub fn normalize_search_core(text: &str) -> String {
         .collect()
 }
 
+// ---------------------------------------------------------------- search labels (buckets)
+
+const TAG_KEY_LABEL: &[u8] = b"client-encdec tag v1";
+pub const MAX_TAG_BITS: usize = 32;
+
+/// Search label for bucketed prefix search: the first `bits` bits of
+/// HMAC-SHA256(K_tag, field || 0x00 || prefix), as lowercase hex of ceil(bits/4) digits, where
+/// K_tag = HMAC-SHA256(DEK, "client-encdec tag v1") and prefix = the first `pref_len` characters of
+/// `normalize_search_core(term)`. The label is kept in a separate column; the encrypted value stays
+/// randomised (`pref_len = 0` in `encrypt_core`). Several prefixes share a label, so the server returns
+/// a few more rows than needed and the client discards them after decrypting.
+pub fn search_tag_core(key_hex: &str, term: &str, pref_len: usize, field: &str, bits: usize) -> Result<String, String> {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    if bits == 0 || bits > MAX_TAG_BITS { return Err("bits fuori limite (1..=32)".into()); }
+    let key = hex_dec(key_hex, "chiave")?;
+    if key.len() != 32 { return Err("la chiave deve essere di 32 byte".into()); }
+    let mut kmac = <Hmac<Sha256> as Mac>::new_from_slice(&key).map_err(|e| e.to_string())?;
+    kmac.update(TAG_KEY_LABEL);
+    let k_tag = kmac.finalize().into_bytes();
+    let prefix: String = normalize_search_core(term).chars().take(pref_len).collect();
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&k_tag).map_err(|e| e.to_string())?;
+    mac.update(field.as_bytes());
+    mac.update(&[0u8]);
+    mac.update(prefix.as_bytes());
+    let out = mac.finalize().into_bytes();
+    let v = u32::from_be_bytes([out[0], out[1], out[2], out[3]]) >> (32 - bits);
+    Ok(format!("{:0width$x}", v, width = bits.div_ceil(4)))
+}
+
 // ---------------------------------------------------------------- WASM bindings (errors -> JS exceptions)
 
 fn js<T>(r: Result<T, String>) -> Result<T, JsError> { r.map_err(|e| JsError::new(&e)) }
@@ -256,4 +286,5 @@ fn js<T>(r: Result<T, String>) -> Result<T, JsError> { r.map_err(|e| JsError::ne
 #[wasm_bindgen] pub fn searchToken(key: &str, prefix: &str, prefLen: usize, field: &str, maxChars: Option<usize>) -> Result<String, JsError> { js(search_token_core(key, prefix, prefLen, field, maxChars.unwrap_or(0))) }
 #[wasm_bindgen] pub fn decryptText(key: &str, ct: &str, field: &str) -> Result<String, JsError> { js(decrypt_core(key, ct, field)) }
 #[wasm_bindgen] pub fn normalizeSearch(text: &str) -> String { normalize_search_core(text) }
+#[wasm_bindgen] pub fn searchTag(key: &str, term: &str, prefLen: usize, field: &str, bits: usize) -> Result<String, JsError> { js(search_tag_core(key, term, prefLen, field, bits)) }
 #[wasm_bindgen] pub fn reencryptText(oldKey: &str, newKey: &str, ct: &str, prefLen: usize, field: &str, padBlock: Option<usize>) -> Result<String, JsError> { js(reencrypt_core(oldKey, newKey, ct, prefLen, field, padBlock.unwrap_or(DEFAULT_PAD_BLOCK))) }

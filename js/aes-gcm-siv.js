@@ -278,6 +278,24 @@ export function normalizeSearchJS(text) {
     .replace(/[_\-'’ʼ]|\p{White_Space}/gu, "");
 }
 
+// Search label (bucket), identical to `search_tag_core` in Rust. HMAC-SHA256 comes from Web Crypto
+// (browsers and Node.js), so the function is asynchronous.
+export async function searchTagJS(keyHex, term, prefLen, field, bits) {
+  if (!Number.isInteger(bits) || bits < 1 || bits > 32) throw new Error("bits fuori limite (1..=32)");
+  const key = hexDecode(keyHex);
+  if (key.length !== 32) throw new Error("la chiave deve essere di 32 byte");
+  const hmac = async (k, data) => {
+    const ck = await crypto.subtle.importKey("raw", k, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return new Uint8Array(await crypto.subtle.sign("HMAC", ck, data));
+  };
+  const kTag = await hmac(key, te.encode("client-encdec tag v1"));
+  const prefix = Array.from(normalizeSearchJS(term)).slice(0, prefLen).join("");
+  const msg = te.encode(`${field}\u0000${prefix}`);
+  const out = await hmac(kTag, msg);
+  const v = (((out[0] << 24) | (out[1] << 16) | (out[2] << 8) | out[3]) >>> 0) >>> (32 - bits);
+  return v.toString(16).padStart(Math.ceil(bits / 4), "0");
+}
+
 // Suffix padding (ISO/IEC 7816-4), identical to the Rust implementation.
 export const DEFAULT_PAD_BLOCK = 32;
 const MAX_PAD_BLOCK = 4096;

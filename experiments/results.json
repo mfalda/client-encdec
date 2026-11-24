@@ -1,0 +1,576 @@
+{
+ "params": {
+  "n": 20000,
+  "seed": 1,
+  "pref": 3,
+  "bits": [
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   16
+  ],
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "faker": "40.63.0",
+  "platform": "Linux-6.18.44-fc-v819-x86_64-with-glibc2.39"
+ },
+ "static": {
+  "en_US": [
+   {
+    "bits": null,
+    "buckets": 366,
+    "max_bucket": 650,
+    "mean_rows_one_field": 181.8845,
+    "mean_rows_two_fields": 2.0705,
+    "precision_one_field": 1.0,
+    "unique_pair": 0.5566,
+    "rank_attack": 0.18185,
+    "rank_attack_null": 0.0095,
+    "oracle_bound": 1.0,
+    "distinct_prefixes": 366
+   },
+   {
+    "bits": 2,
+    "buckets": 4,
+    "max_bucket": 6031,
+    "mean_rows_one_field": 5128.795,
+    "mean_rows_two_fields": 1294.9915,
+    "precision_one_field": 0.03396765988025799,
+    "unique_pair": 0.0,
+    "rank_attack": 0.0325,
+    "rank_attack_null": 0.02615,
+    "oracle_bound": 0.0839,
+    "distinct_prefixes": 366
+   },
+   {
+    "bits": 4,
+    "buckets": 16,
+    "max_bucket": 3068,
+    "mean_rows_one_field": 1567.3665,
+    "mean_rows_two_fields": 105.682,
+    "precision_one_field": 0.12296051424535988,
+    "unique_pair": 0.0,
+    "rank_attack": 0.0779,
+    "rank_attack_null": 0.0219,
+    "oracle_bound": 0.21955,
+    "distinct_prefixes": 366
+   },
+   {
+    "bits": 6,
+    "buckets": 64,
+    "max_bucket": 1732,
+    "mean_rows_one_field": 555.4125,
+    "mean_rows_two_fields": 13.8125,
+    "precision_one_field": 0.37596458351246476,
+    "unique_pair": 0.0311,
+    "rank_attack": 0.0325,
+    "rank_attack_null": 0.0149,
+    "oracle_bound": 0.48595,
+    "distinct_prefixes": 366
+   },
+   {
+    "bits": 8,
+    "buckets": 190,
+    "max_bucket": 1042,
+    "mean_rows_one_field": 295.0355,
+    "mean_rows_two_fields": 4.385,
+    "precision_one_field": 0.6932552857599604,
+    "unique_pair": 0.28655,
+    "rank_attack": 0.0754,
+    "rank_attack_null": 0.01225,
+    "oracle_bound": 0.765,
+    "distinct_prefixes": 366
+   },
+   {
+    "bits": 10,
+    "buckets": 308,
+    "max_bucket": 893,
+    "mean_rows_one_field": 221.9555,
+    "mean_rows_two_fields": 2.565,
+    "precision_one_field": 0.8951375890790896,
+    "unique_pair": 0.4706,
+    "rank_attack": 0.1496,
+    "rank_attack_null": 0.01065,
+    "oracle_bound": 0.9189,
+    "distinct_prefixes": 366
+   },
+   {
+    "bits": 12,
+    "buckets": 348,
+    "max_bucket": 889,
+    "mean_rows_one_field": 212.597,
+    "mean_rows_two_fields": 2.207,
+    "precision_one_field": 0.9479309227066419,
+    "unique_pair": 0.5327,
+    "rank_attack": 0.1539,
+    "rank_attack_null": 0.0106,
+    "oracle_bound": 0.96255,
+    "distinct_prefixes": 366
+   },
+   {
+    "bits": 16,
+    "buckets": 365,
+    "max_bucket": 650,
+    "mean_rows_one_field": 187.0325,
+    "mean_rows_two_fields": 2.0315,
+    "precision_one_field": 0.9996842105263158,
+    "unique_pair": 0.5561,
+    "rank_attack": 0.1813,
+    "rank_attack_null": 0.00995,
+    "oracle_bound": 0.99965,
+    "distinct_prefixes": 366
+   }
+  ],
+  "it_IT": [
+   {
+    "bits": null,
+    "buckets": 249,
+    "max_bucket": 706,
+    "mean_rows_one_field": 165.0825,
+    "mean_rows_two_fields": 1.6715,
+    "precision_one_field": 1.0,
+    "unique_pair": 0.6695,
+    "rank_attack": 0.1796,
+    "rank_attack_null": 0.00825,
+    "oracle_bound": 1.0,
+    "distinct_prefixes": 249
+   },
+   {
+    "bits": 2,
+    "buckets": 4,
+    "max_bucket": 6010,
+    "mean_rows_one_field": 5183.1235,
+    "mean_rows_two_fields": 1330.4485,
+    "precision_one_field": 0.03159035041184269,
+    "unique_pair": 0.0,
+    "rank_attack": 0.0257,
+    "rank_attack_null": 0.03005,
+    "oracle_bound": 0.10595,
+    "distinct_prefixes": 249
+   },
+   {
+    "bits": 4,
+    "buckets": 16,
+    "max_bucket": 2546,
+    "mean_rows_one_field": 1487.737,
+    "mean_rows_two_fields": 101.3395,
+    "precision_one_field": 0.11151579865877781,
+    "unique_pair": 0.0,
+    "rank_attack": 0.01125,
+    "rank_attack_null": 0.0176,
+    "oracle_bound": 0.2384,
+    "distinct_prefixes": 249
+   },
+   {
+    "bits": 6,
+    "buckets": 62,
+    "max_bucket": 1537,
+    "mean_rows_one_field": 536.6985,
+    "mean_rows_two_fields": 11.31,
+    "precision_one_field": 0.32081329070265646,
+    "unique_pair": 0.0282,
+    "rank_attack": 0.0146,
+    "rank_attack_null": 0.01355,
+    "oracle_bound": 0.45145,
+    "distinct_prefixes": 249
+   },
+   {
+    "bits": 8,
+    "buckets": 160,
+    "max_bucket": 1121,
+    "mean_rows_one_field": 298.0715,
+    "mean_rows_two_fields": 3.1425,
+    "precision_one_field": 0.6764603710425813,
+    "unique_pair": 0.37355,
+    "rank_attack": 0.01295,
+    "rank_attack_null": 0.00955,
+    "oracle_bound": 0.74585,
+    "distinct_prefixes": 249
+   },
+   {
+    "bits": 10,
+    "buckets": 226,
+    "max_bucket": 1028,
+    "mean_rows_one_field": 208.172,
+    "mean_rows_two_fields": 1.9865,
+    "precision_one_field": 0.9065959138915478,
+    "unique_pair": 0.58,
+    "rank_attack": 0.05615,
+    "rank_attack_null": 0.0095,
+    "oracle_bound": 0.9293,
+    "distinct_prefixes": 249
+   },
+   {
+    "bits": 12,
+    "buckets": 241,
+    "max_bucket": 706,
+    "mean_rows_one_field": 175.051,
+    "mean_rows_two_fields": 1.719,
+    "precision_one_field": 0.969471723410846,
+    "unique_pair": 0.6488,
+    "rank_attack": 0.1698,
+    "rank_attack_null": 0.00695,
+    "oracle_bound": 0.98035,
+    "distinct_prefixes": 249
+   },
+   {
+    "bits": 16,
+    "buckets": 248,
+    "max_bucket": 706,
+    "mean_rows_one_field": 167.6475,
+    "mean_rows_two_fields": 1.662,
+    "precision_one_field": 0.9979285714285715,
+    "unique_pair": 0.667,
+    "rank_attack": 0.18625,
+    "rank_attack_null": 0.0072,
+    "oracle_bound": 0.9978,
+    "distinct_prefixes": 249
+   }
+  ]
+ },
+ "dynamic": {
+  "en_US": [
+   {
+    "bits": null,
+    "queries": 100,
+    "acc": 0.28049999999999986,
+    "acc_sd": 0.07506497185771803,
+    "null": 0.0095
+   },
+   {
+    "bits": null,
+    "queries": 1000,
+    "acc": 0.27945000000000003,
+    "acc_sd": 0.05558819568937276,
+    "null": 0.009200000000000002
+   },
+   {
+    "bits": null,
+    "queries": 10000,
+    "acc": 0.22085500000000002,
+    "acc_sd": 0.03938992859856438,
+    "null": 0.008844999999999999
+   },
+   {
+    "bits": 2,
+    "queries": 100,
+    "acc": 0.026000000000000002,
+    "acc_sd": 0.020099751242241778,
+    "null": 0.023000000000000003
+   },
+   {
+    "bits": 2,
+    "queries": 1000,
+    "acc": 0.02815,
+    "acc_sd": 0.007363932373399418,
+    "null": 0.025350000000000004
+   },
+   {
+    "bits": 2,
+    "queries": 10000,
+    "acc": 0.03233,
+    "acc_sd": 0.0020164572894063493,
+    "null": 0.026739999999999996
+   },
+   {
+    "bits": 4,
+    "queries": 100,
+    "acc": 0.036500000000000005,
+    "acc_sd": 0.018781639970992952,
+    "null": 0.018000000000000002
+   },
+   {
+    "bits": 4,
+    "queries": 1000,
+    "acc": 0.053700000000000005,
+    "acc_sd": 0.012900000000000002,
+    "null": 0.021450000000000004
+   },
+   {
+    "bits": 4,
+    "queries": 10000,
+    "acc": 0.058789999999999995,
+    "acc_sd": 0.012484986984374474,
+    "null": 0.020605
+   },
+   {
+    "bits": 6,
+    "queries": 100,
+    "acc": 0.05600000000000001,
+    "acc_sd": 0.032465366161495854,
+    "null": 0.020500000000000004
+   },
+   {
+    "bits": 6,
+    "queries": 1000,
+    "acc": 0.0476,
+    "acc_sd": 0.021289433999052206,
+    "null": 0.015100000000000002
+   },
+   {
+    "bits": 6,
+    "queries": 10000,
+    "acc": 0.04302500000000001,
+    "acc_sd": 0.008994435779969747,
+    "null": 0.01487
+   },
+   {
+    "bits": 8,
+    "queries": 100,
+    "acc": 0.1285,
+    "acc_sd": 0.046181706334868136,
+    "null": 0.016000000000000004
+   },
+   {
+    "bits": 8,
+    "queries": 1000,
+    "acc": 0.10335000000000001,
+    "acc_sd": 0.027468663964597913,
+    "null": 0.011700000000000002
+   },
+   {
+    "bits": 8,
+    "queries": 10000,
+    "acc": 0.08188000000000001,
+    "acc_sd": 0.025523882933440985,
+    "null": 0.01158
+   },
+   {
+    "bits": 10,
+    "queries": 100,
+    "acc": 0.27149999999999996,
+    "acc_sd": 0.04756837184516619,
+    "null": 0.0115
+   },
+   {
+    "bits": 10,
+    "queries": 1000,
+    "acc": 0.23010000000000003,
+    "acc_sd": 0.039736507143935035,
+    "null": 0.009500000000000001
+   },
+   {
+    "bits": 10,
+    "queries": 10000,
+    "acc": 0.17478500000000002,
+    "acc_sd": 0.015564294876415058,
+    "null": 0.009825
+   },
+   {
+    "bits": 12,
+    "queries": 100,
+    "acc": 0.25799999999999995,
+    "acc_sd": 0.055461698495448186,
+    "null": 0.013000000000000001
+   },
+   {
+    "bits": 12,
+    "queries": 1000,
+    "acc": 0.261,
+    "acc_sd": 0.040453677212337565,
+    "null": 0.010450000000000001
+   },
+   {
+    "bits": 12,
+    "queries": 10000,
+    "acc": 0.184045,
+    "acc_sd": 0.027338882109552324,
+    "null": 0.008979999999999998
+   },
+   {
+    "bits": 16,
+    "queries": 100,
+    "acc": 0.3265,
+    "acc_sd": 0.06536627570850279,
+    "null": 0.007000000000000001
+   },
+   {
+    "bits": 16,
+    "queries": 1000,
+    "acc": 0.2927,
+    "acc_sd": 0.04363954628545077,
+    "null": 0.009500000000000003
+   },
+   {
+    "bits": 16,
+    "queries": 10000,
+    "acc": 0.22179,
+    "acc_sd": 0.024715114808553894,
+    "null": 0.008645000000000002
+   }
+  ],
+  "it_IT": [
+   {
+    "bits": null,
+    "queries": 100,
+    "acc": 0.26949999999999996,
+    "acc_sd": 0.039430318284284754,
+    "null": 0.01
+   },
+   {
+    "bits": null,
+    "queries": 1000,
+    "acc": 0.24544999999999995,
+    "acc_sd": 0.02585821919622464,
+    "null": 0.0085
+   },
+   {
+    "bits": null,
+    "queries": 10000,
+    "acc": 0.21138000000000004,
+    "acc_sd": 0.029793616766012148,
+    "null": 0.0076300000000000005
+   },
+   {
+    "bits": 2,
+    "queries": 100,
+    "acc": 0.0375,
+    "acc_sd": 0.03819358584893542,
+    "null": 0.024499999999999994
+   },
+   {
+    "bits": 2,
+    "queries": 1000,
+    "acc": 0.05169999999999999,
+    "acc_sd": 0.035303116009780214,
+    "null": 0.030700000000000005
+   },
+   {
+    "bits": 2,
+    "queries": 10000,
+    "acc": 0.028520000000000007,
+    "acc_sd": 0.014326046209614153,
+    "null": 0.029959999999999997
+   },
+   {
+    "bits": 4,
+    "queries": 100,
+    "acc": 0.031000000000000007,
+    "acc_sd": 0.04459820624195552,
+    "null": 0.0205
+   },
+   {
+    "bits": 4,
+    "queries": 1000,
+    "acc": 0.03095,
+    "acc_sd": 0.03312925444376918,
+    "null": 0.0198
+   },
+   {
+    "bits": 4,
+    "queries": 10000,
+    "acc": 0.0040550000000000004,
+    "acc_sd": 0.005579558674303909,
+    "null": 0.019565000000000003
+   },
+   {
+    "bits": 6,
+    "queries": 100,
+    "acc": 0.026500000000000003,
+    "acc_sd": 0.0274362898366379,
+    "null": 0.014500000000000002
+   },
+   {
+    "bits": 6,
+    "queries": 1000,
+    "acc": 0.03265,
+    "acc_sd": 0.030300618805562368,
+    "null": 0.013450000000000004
+   },
+   {
+    "bits": 6,
+    "queries": 10000,
+    "acc": 0.017495,
+    "acc_sd": 0.018378696226881822,
+    "null": 0.01363
+   },
+   {
+    "bits": 8,
+    "queries": 100,
+    "acc": 0.10149999999999999,
+    "acc_sd": 0.05121279137090655,
+    "null": 0.0125
+   },
+   {
+    "bits": 8,
+    "queries": 1000,
+    "acc": 0.07875000000000001,
+    "acc_sd": 0.0423176972435883,
+    "null": 0.010000000000000002
+   },
+   {
+    "bits": 8,
+    "queries": 10000,
+    "acc": 0.029385,
+    "acc_sd": 0.013869328570626628,
+    "null": 0.010184999999999998
+   },
+   {
+    "bits": 10,
+    "queries": 100,
+    "acc": 0.181,
+    "acc_sd": 0.07126710321038733,
+    "null": 0.014000000000000002
+   },
+   {
+    "bits": 10,
+    "queries": 1000,
+    "acc": 0.13599999999999998,
+    "acc_sd": 0.034200877181733216,
+    "null": 0.0086
+   },
+   {
+    "bits": 10,
+    "queries": 10000,
+    "acc": 0.10871000000000001,
+    "acc_sd": 0.0234649717664437,
+    "null": 0.00833
+   },
+   {
+    "bits": 12,
+    "queries": 100,
+    "acc": 0.23350000000000004,
+    "acc_sd": 0.03650684867254363,
+    "null": 0.011
+   },
+   {
+    "bits": 12,
+    "queries": 1000,
+    "acc": 0.2358,
+    "acc_sd": 0.03255241926493329,
+    "null": 0.009550000000000003
+   },
+   {
+    "bits": 12,
+    "queries": 10000,
+    "acc": 0.2057,
+    "acc_sd": 0.025340284134160763,
+    "null": 0.007845
+   },
+   {
+    "bits": 16,
+    "queries": 100,
+    "acc": 0.26749999999999996,
+    "acc_sd": 0.04537345038676253,
+    "null": 0.007000000000000001
+   },
+   {
+    "bits": 16,
+    "queries": 1000,
+    "acc": 0.2518,
+    "acc_sd": 0.0369440116933719,
+    "null": 0.008150000000000001
+   },
+   {
+    "bits": 16,
+    "queries": 10000,
+    "acc": 0.21407500000000007,
+    "acc_sd": 0.031058684373295654,
+    "null": 0.00778
+   }
+  ]
+ }
+}

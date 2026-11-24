@@ -37,6 +37,8 @@ The library exports the following functions:
 - `changePassword(oldPassword, newPassword, secret, userId, slot)` and `rotateSecret(password, oldSecret, newSecret, userId, slot)`: return a new slot, without re-encrypting the data;
 - `encryptText(key, text, prefLen, field[, padBlock])`: encrypts `text` with the DEK, whose first `prefLen` characters form the searchable prefix (`0` for a fully randomised ciphertext); the rest is padded to a multiple of `padBlock` bytes (default 32, range 1–4096) and the padding is removed by `decryptText`; `field` is the name of the field, used as associated data;
 - `searchToken(key, prefix, prefLen, field[, maxChars])`: returns the beginning of the ciphertext, to be used in prefix queries on the server, optionally truncated to `maxChars` characters;
+- `normalizeSearch(text)`: normalises a search term (NFKD, case folding, accents, spaces and `_ - ' ’ ʼ` removed, after the accent rule of CirrusSearch); not applied to stored text; JavaScript twin: `normalizeSearchJS`;
+- `searchTag(key, term, prefLen, field, bits)`: search label for bucketed search, `bits` (1–32) bits of an HMAC of the normalised prefix, as hex; store it in a separate column and encrypt the value with `prefLen = 0`; the server returns the whole bucket and the client discards the false positives after decrypting; JavaScript twin: `searchTagJS` (asynchronous); see `experiments/`;
 - `decryptText(key, ciphertext, field)`: returns the plaintext, or raises an error if the key is wrong or the data have been altered;
 - `reencryptText(oldKey, newKey, ciphertext, prefLen, field[, padBlock])`: re-encrypts a value under a new DEK, used when a user is revoked.
 

@@ -1,10 +1,10 @@
 """Generate publication-grade vector figures for the JISA manuscript:
-  - fig1.pdf (+ fig1.png): Two-panel benchmark comparing Web Crypto (AES-256-GCM),
+  - fig_benchmark.pdf (+ fig_benchmark.png): Two-panel benchmark comparing Web Crypto (AES-256-GCM),
     WASM v3 (AES-256-GCM-SIV, prefLen=0 and prefLen=3), @noble/ciphers (audited JS),
     and Reference Pure JS across batch sizes and payload lengths.
-  - fig3.pdf: Clean vector diagram of the client-encdec v3.0 cryptographic architecture
-    (per-user pepper, Argon2id in Web Worker, X25519 envelope slots + Shamir escrow,
-    HKDF-SHA256 subkey separation, canonical recordId-bound AAD, 32 B padding, and
+  - fig_architecture.pdf (+ fig_architecture.png): Clean vector diagram of the client-encdec v3.0
+    cryptographic architecture (per-user pepper, Argon2id in Web Worker, X25519 envelope slots +
+    Shamir escrow, HKDF-SHA256 subkey separation, canonical recordId-bound AAD, 32 B padding, and
     bucketed HMAC search labels).
 
 Run: python experiments/make_figures.py --out-dir "D:/Dati offline/Mega sync/Articoli/Cifratura/cmpb"
@@ -128,10 +128,10 @@ def make_fig1(bench: dict, out_dir: Path) -> None:
     ax2.legend(loc="upper left", frameon=True, framealpha=0.92)
 
     fig.tight_layout()
-    fig.savefig(out_dir / "fig1.pdf", bbox_inches="tight")
-    fig.savefig(out_dir / "fig1.png", dpi=220, bbox_inches="tight")
+    fig.savefig(out_dir / "fig_benchmark.pdf", bbox_inches="tight")
+    fig.savefig(out_dir / "fig_benchmark.png", dpi=220, bbox_inches="tight")
     plt.close(fig)
-    print(f"Wrote {out_dir / 'fig1.pdf'} and {out_dir / 'fig1.png'}")
+    print(f"Wrote {out_dir / 'fig_benchmark.pdf'} and {out_dir / 'fig_benchmark.png'}")
 # end def make_fig1
 
 
@@ -291,10 +291,10 @@ def make_fig3(out_dir: Path) -> None:
     draw_arrow(ax, 10.90, 2.82, 10.90, 1.36, lw=1.3, color="#006064")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "fig3.pdf", bbox_inches="tight")
-    fig.savefig(out_dir / "fig3.png", dpi=220, bbox_inches="tight")
+    fig.savefig(out_dir / "fig_architecture.pdf", bbox_inches="tight")
+    fig.savefig(out_dir / "fig_architecture.png", dpi=220, bbox_inches="tight")
     plt.close(fig)
-    print(f"Wrote {out_dir / 'fig3.pdf'} and {out_dir / 'fig3.png'}")
+    print(f"Wrote {out_dir / 'fig_architecture.pdf'} and {out_dir / 'fig_architecture.png'}")
 # end def make_fig3
 
 

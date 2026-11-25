@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="en-US">
+
+<head>
+  <meta charset="utf-8" />
+  <title>client-encdec v3.0 — Live Browser Benchmark &amp; Vector Figures</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      --bg: #f6f8fa;
+      --card: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --accent: #1565c0;
+      --border: #d1d5db;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+    }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header {
+      background: #1a237e;
+      color: #fff;
+      padding: 18px 24px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 1.35rem; }
+    header a { color: #bbdefb; text-decoration: none; font-size: 0.9rem; }
+    header a:hover { text-decoration: underline; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 22px;
+      margin-bottom: 18px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .card h2 { margin: 0 0 10px 0; font-size: 1.1rem; color: #1a237e; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.secondary { background: #455a64; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    select, input[type="number"] {
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+    .status { font-size: 0.9rem; color: var(--muted); }
+    .svg-wrap {
+      overflow-x: auto;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 10px;
+      background: #fff;
+      text-align: center;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      margin-top: 8px;
+    }
+    th, td {
+      padding: 7px 10px;
+      border-bottom: 1px solid #e5e7eb;
+      text-align: right;
+    }
+    th:first-child, td:first-child { text-align: left; }
+    th { background: #f3f4f6; font-weight: 600; }
+    pre {
+      background: #111827;
+      color: #e5e7eb;
+      padding: 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.78rem;
+      max-height: 280px;
+    }
+    .dom-sandbox {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      width: 400px;
+      height: 1px;
+      overflow: hidden;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>client-encdec v3.0 — Live Browser Benchmark &amp; Vector Figures</h1>
+        <div id="envLine" style="font-size:0.82rem; color:#c5cae9; margin-top:4px;"></div>
+      </div>
+      <a href="./index.html">&larr; Back to Interactive Demo</a>
+    </header>
+
+    <!-- Controls -->
+    <div class="card">
+      <h2>1. Live Browser Benchmark Runner</h2>
+      <div class="controls">
+        <label>Repetitions:
+          <select id="repsSelect">
+            <option value="10">10 runs (fast)</option>
+            <option value="30" selected>30 runs (publication)</option>
+          </select>
+        </label>
+        <label>Include Reference Pure JS:
+          <input type="checkbox" id="includePureJs" checked />
+        </label>
+        <button id="runBtn">Run Full Browser Benchmark</button>
+        <button id="copyJsonBtn" class="secondary" disabled>Copy JSON Results</button>
+        <button id="dlJsonBtn" class="secondary" disabled>Download JSON</button>
+      </div>
+      <div id="status" class="status">Click "Run Full Browser Benchmark" to collect warmed-up median/IQR measurements in this browser.</div>
+    </div>
+
+    <!-- Figure 2: Live Two-Panel Benchmark Plots SVG -->
+    <div class="card">
+      <div class="controls" style="justify-content: space-between;">
+        <h2 style="margin:0;">2. Figure 2 — Live Browser Benchmark Plots (Vector SVG)</h2>
+        <div>
+          <button id="dlFig2Svg" class="secondary" disabled>Download Fig 2 (SVG)</button>
+          <button id="dlFig2Png" class="secondary" disabled>Download Fig 2 (PNG)</button>
+        </div>
+      </div>
+      <div id="fig2Wrap" class="svg-wrap">
+        <span class="status">Run the benchmark above to render the Figure 2 plots from this browser's live measurements.</span>
+      </div>
+    </div>
+
+    <!-- End-to-End Clinical Browser Workloads Table -->
+    <div class="card">
+      <h2>3. End-to-End Clinical Browser Workloads (DOM Rendering, Local Index &amp; Web Worker Argon2id)</h2>
+      <table id="workloadTable">
+        <thead>
+          <tr>
+            <th>Workload</th>
+            <th>WASM v3 (median [IQR])</th>
+            <th>Web Crypto AES-GCM (median [IQR])</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody id="workloadBody">
+          <tr><td colspan="4" class="status" style="text-align:center;">Waiting for benchmark run...</td></tr>
+        </tbody>
+      </table>
+      <div id="domSandbox" class="dom-sandbox" aria-hidden="true"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import init, {
+      generateDek,
+      generateSecret,
+      deriveUserPepper,
+      createUserIdentity,
+      wrapDekForUser,
+      encryptText,
+      decryptText,
+      normalizeSearch,
+      encryptIndexBlob,
+      decryptIndexBlob,
+    } from "./pkg/client_encdec.js";
+    import {
+      deriveSubkeysJS,
+      encryptTextWithExpandedJS,
+      decryptTextWithExpandedJS,
+      hexDecode,
+      hexEncode,
+    } from "./js/aes-gcm-siv.js";
+    import { LocalEncryptedIndex } from "./js/local-index.js";
+
+    await init();
+
+    const envLine = document.getElementById("envLine");
+    const ua = navigator.userAgent;
+    const hw = navigator.hardwareConcurrency || "unknown";
+    const crossOriginIso = window.crossOriginIsolated ? "yes (high-res timer)" : "no (clamped ~0.1 ms timer)";
+    envLine.textContent = `Browser: ${ua} | Logical cores: ${hw} | Cross-origin isolated: ${crossOriginIso}`;
+
+    const te = new TextEncoder();
+    const td = new TextDecoder("utf-8", { fatal: true });
+
+    function quantile(sorted, q) {
+      const pos = (sorted.length - 1) * q;
+      const base = Math.floor(pos);
+      const rest = pos - base;
+      return sorted[base + 1] !== undefined
+        ? sorted[base] + rest * (sorted[base + 1] - sorted[base])
+        : sorted[base];
+    }
+
+    function summarize(samples) {
+      const s = [...samples].sort((a, b) => a - b);
+      return {
+        median: quantile(s, 0.5),
+        q25: quantile(s, 0.25),
+        q75: quantile(s, 0.75),
+        runs: s.length,
+      };
+    }
+
+    function padIso(bytes, block = 32) {
+      const target = Math.ceil((bytes.length + 1) / block) * block;
+      const out = new Uint8Array(target);
+      out.set(bytes, 0);
+      out[bytes.length] = 0x80;
+      return out;
+    }
+
+    function unpadIso(bytes) {
+      let n = bytes.length;
+      while (n > 0 && bytes[n - 1] === 0) n--;
+      if (n === 0 || bytes[n - 1] !== 0x80) throw new Error("invalid padding");
+      return bytes.subarray(0, n - 1);
+    }
+
+    // Fast lookup table hex encoding/decoding for fair browser Web Crypto serialization
+    const HEX_TABLE = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+    function fastHexEnc(u8) {
+      let s = "";
+      for (let i = 0; i < u8.length; i++) s += HEX_TABLE[u8[i]];
+      return s;
+    }
+    const HEX_VAL = new Int8Array(128).fill(-1);
+    for (let i = 0; i < 10; i++) HEX_VAL[48 + i] = i;
+    for (let i = 0; i < 6; i++) { HEX_VAL[65 + i] = 10 + i; HEX_VAL[97 + i] = 10 + i; }
+    function fastHexDec(str) {
+      const out = new Uint8Array(str.length >> 1);
+      for (let i = 0, j = 0; i < out.length; i++, j += 2) {
+        out[i] = (HEX_VAL[str.charCodeAt(j)] << 4) | HEX_VAL[str.charCodeAt(j + 1)];
+      }
+      return out;
+    }
+
+    async function makeWebCryptoHelper(dekHex) {
+      const cryptoKey = await crypto.subtle.importKey(
+        "raw",
+        fastHexDec(dekHex),
+        { name: "AES-GCM" },
+        false,
+        ["encrypt", "decrypt"]
+      );
+      return {
+        async encDec(text, field, recId) {
+          const nonce = crypto.getRandomValues(new Uint8Array(12));
+          const aad = te.encode(`wc|${field}|${recId}`);
+          const pt = padIso(te.encode(text), 32);
+          const ctBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, cryptoKey, pt);
+          const wire = `wc..${fastHexEnc(nonce)}.${fastHexEnc(new Uint8Array(ctBuf))}`;
+          const parts = wire.split(".");
+          const decBuf = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: fastHexDec(parts[2]), additionalData: aad },
+            cryptoKey,
+            fastHexDec(parts[3])
+          );
+          return td.decode(unpadIso(new Uint8Array(decBuf)));
+        },
+        async encryptOnly(text, field, recId) {
+          const nonce = crypto.getRandomValues(new Uint8Array(12));
+          const aad = te.encode(`wc|${field}|${recId}`);
+          const pt = padIso(te.encode(text), 32);
+          const ctBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, cryptoKey, pt);
+          return `wc..${fastHexEnc(nonce)}.${fastHexEnc(new Uint8Array(ctBuf))}`;
+        },
+        async decryptOnly(wire, field, recId) {
+          const parts = wire.split(".");
+          const aad = te.encode(`wc|${field}|${recId}`);
+          const decBuf = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: fastHexDec(parts[2]), additionalData: aad },
+            cryptoKey,
+            fastHexDec(parts[3])
+          );
+          return td.decode(unpadIso(new Uint8Array(decBuf)));
+        },
+        async encryptBlob(plaintextStr, aadStr) {
+          const nonce = crypto.getRandomValues(new Uint8Array(12));
+          const aad = te.encode(aadStr);
+          const ctBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, cryptoKey, te.encode(plaintextStr));
+          return { nonce, ct: new Uint8Array(ctBuf) };
+        },
+        async decryptBlob(blobObj, aadStr) {
+          const aad = te.encode(aadStr);
+          const decBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: blobObj.nonce, additionalData: aad }, cryptoKey, blobObj.ct);
+          return td.decode(new Uint8Array(decBuf));
+        },
+      };
+    }
+
+    // Download helpers for SVG and high-DPI PNG
+    function downloadSvg(svgEl, filename) {
+      const xml = new XMLSerializer().serializeToString(svgEl);
+      const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function downloadPngFromSvg(svgEl, filename, scale = 3) {
+      const xml = new XMLSerializer().serializeToString(svgEl);
+      const vb = svgEl.viewBox.baseVal;
+      const w = vb.width || svgEl.clientWidth;
+      const h = vb.height || svgEl.clientHeight;
+      const img = new Image();
+      const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(w * scale);
+        canvas.height = Math.round(h * scale);
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        canvas.toBlob((pngBlob) => {
+          const pngUrl = URL.createObjectURL(pngBlob);
+          const a = document.createElement("a");
+          a.href = pngUrl;
+          a.download = filename;
+          a.click();
+          URL.revokeObjectURL(pngUrl);
+        });
+      };
+      img.src = url;
+    }
+
+    // ---------------------------------------------------------------- Figure 2 (Live Benchmark Plots SVG Renderer)
+    function renderFig2Plots(report) {
+      const W = 1040, H = 430;
+      const ns = [50, 100, 150, 200, 250];
+      const batch = report.batch_encdec;
+      const series = [
+        { key: "webcrypto_gcm_us", label: "Web Crypto (AES-GCM, HW)", color: "#2e7d32" },
+        { key: "wasm_pref0_us", label: "WASM v3 (GCM-SIV, prefLen=0)", color: "#1565c0" },
+        { key: "wasm_pref3_us", label: "WASM v3 (GCM-SIV, prefLen=3)", color: "#0288d1" },
+        { key: "pure_js_gcmsiv_us", label: "Reference Pure JS (GCM-SIV)", color: "#c62828" },
+      ].filter((s) => batch[ns[0]][s.key] !== null);
+
+      // Panel (a) geometry
+      const p1 = { x0: 66, y0: 42, w: 500, h: 315 };
+      const allVals1 = [];
+      for (const n of ns) for (const s of series) {
+        allVals1.push(batch[n][s.key].q25, batch[n][s.key].q75);
+      }
+      const minY1 = Math.max(5, Math.min(...allVals1) * 0.65);
+      const maxY1 = Math.max(...allVals1) * 1.45;
+      const yMap1 = (v) => p1.y0 + p1.h - ((Math.log10(v) - Math.log10(minY1)) / (Math.log10(maxY1) - Math.log10(minY1))) * p1.h;
+      const xMap1 = (idx, off) => p1.x0 + ((idx + 0.5) / ns.length) * p1.w + off;
+
+      const ticks = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].filter((t) => t >= minY1 && t <= maxY1);
+      let p1Grid = "";
+      for (const t of ticks) {
+        const y = yMap1(t);
+        p1Grid += `<line x1="${p1.x0}" y1="${y}" x2="${p1.x0 + p1.w}" y2="${y}" stroke="#e5e7eb" stroke-dasharray="4,3"/>`;
+        p1Grid += `<text x="${p1.x0 - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#374151">${t}</text>`;
+      }
+      let p1XLabels = "";
+      ns.forEach((n, idx) => {
+        const x = xMap1(idx, 0);
+        p1XLabels += `<text x="${x}" y="${p1.y0 + p1.h + 18}" text-anchor="middle" font-size="11" fill="#374151">${n}</text>`;
+      });
+
+      let p1Lines = "";
+      series.forEach((s, sIdx) => {
+        const off = (sIdx - (series.length - 1) / 2) * 12;
+        const pts = ns.map((n, idx) => [xMap1(idx, off), yMap1(batch[n][s.key].median)]);
+        p1Lines += `<polyline fill="none" stroke="${s.color}" stroke-width="2" points="${pts.map((p) => p.join(",")).join(" ")}"/>`;
+        ns.forEach((n, idx) => {
+          const stat = batch[n][s.key];
+          const x = xMap1(idx, off);
+          const ym = yMap1(stat.median), yL = yMap1(stat.q25), yH = yMap1(stat.q75);
+          p1Lines += `<line x1="${x}" y1="${yL}" x2="${x}" y2="${yH}" stroke="${s.color}" stroke-width="1.5"/>`;
+          p1Lines += `<line x1="${x - 3.5}" y1="${yL}" x2="${x + 3.5}" y2="${yL}" stroke="${s.color}" stroke-width="1.5"/>`;
+          p1Lines += `<line x1="${x - 3.5}" y1="${yH}" x2="${x + 3.5}" y2="${yH}" stroke="${s.color}" stroke-width="1.5"/>`;
+          p1Lines += `<circle cx="${x}" cy="${ym}" r="3.8" fill="${s.color}"/>`;
+        });
+      });
+
+      let p1Legend = `<rect x="${p1.x0 + 10}" y="${p1.y0 + p1.h - 20 * series.length - 14}" width="228" height="${20 * series.length + 10}" rx="5" fill="#ffffff" fill-opacity="0.92" stroke="#d1d5db"/>`;
+      series.forEach((s, i) => {
+        const ly = p1.y0 + p1.h - 20 * series.length + 4 + i * 20;
+        p1Legend += `<line x1="${p1.x0 + 18}" y1="${ly}" x2="${p1.x0 + 36}" y2="${ly}" stroke="${s.color}" stroke-width="2.2"/>`;
+        p1Legend += `<circle cx="${p1.x0 + 27}" cy="${ly}" r="3.2" fill="${s.color}"/>`;
+        p1Legend += `<text x="${p1.x0 + 44}" y="${ly + 4}" font-size="11" fill="#111">${s.label}</text>`;
+      });
+
+      // Panel (b): Payload scaling (16 B, 256 B, 4096 B)
+      const p2 = { x0: 645, y0: 42, w: 365, h: 315 };
+      const sizes = [16, 256, 4096];
+      const sizeLabels = ["16 B (name)", "256 B (address)", "4096 B (note)"];
+      const pSeries = [
+        { key: "webcrypto_gcm_us", label: "Web Crypto (AES-GCM)", color: "#2e7d32" },
+        { key: "wasm_pref0_us", label: "WASM v3 (GCM-SIV)", color: "#1565c0" },
+      ];
+      const allVals2 = [];
+      for (const sz of sizes) for (const s of pSeries) {
+        allVals2.push(report.payload_scaling[sz][s.key].q25, report.payload_scaling[sz][s.key].q75);
+      }
+      const minY2 = Math.max(5, Math.min(...allVals2) * 0.55);
+      const maxY2 = Math.max(...allVals2) * 3.4;
+      const yMap2 = (v) => p2.y0 + p2.h - ((Math.log10(v) - Math.log10(minY2)) / (Math.log10(maxY2) - Math.log10(minY2))) * p2.h;
+
+      const ticks2 = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].filter((t) => t >= minY2 && t <= maxY2);
+      let p2Grid = "";
+      for (const t of ticks2) {
+        const y = yMap2(t);
+        p2Grid += `<line x1="${p2.x0}" y1="${y}" x2="${p2.x0 + p2.w}" y2="${y}" stroke="#e5e7eb" stroke-dasharray="4,3"/>`;
+        p2Grid += `<text x="${p2.x0 - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#374151">${t}</text>`;
+      }
+
+      let p2Bars = "";
+      const barW = 36;
+      sizes.forEach((sz, idx) => {
+        const cx = p2.x0 + ((idx + 0.5) / sizes.length) * p2.w;
+        p2Bars += `<text x="${cx}" y="${p2.y0 + p2.h + 18}" text-anchor="middle" font-size="11" fill="#374151">${sizeLabels[idx]}</text>`;
+        pSeries.forEach((s, si) => {
+          const stat = report.payload_scaling[sz][s.key];
+          const bx = cx + (si === 0 ? -barW - 3 : 3);
+          const ym = yMap2(stat.median), yL = yMap2(stat.q25), yH = yMap2(stat.q75);
+          const bh = Math.max(2, p2.y0 + p2.h - ym);
+          p2Bars += `<rect x="${bx}" y="${ym}" width="${barW}" height="${bh}" fill="${s.color}" fill-opacity="0.86" rx="2"/>`;
+          p2Bars += `<line x1="${bx + barW / 2}" y1="${yL}" x2="${bx + barW / 2}" y2="${yH}" stroke="#111" stroke-width="1.3"/>`;
+          p2Bars += `<line x1="${bx + barW / 2 - 4}" y1="${yL}" x2="${bx + barW / 2 + 4}" y2="${yL}" stroke="#111" stroke-width="1.3"/>`;
+          p2Bars += `<line x1="${bx + barW / 2 - 4}" y1="${yH}" x2="${bx + barW / 2 + 4}" y2="${yH}" stroke="#111" stroke-width="1.3"/>`;
+          p2Bars += `<text x="${bx + barW / 2}" y="${Math.min(ym, yH) - 6}" text-anchor="middle" font-size="10.5" fill="#111">${stat.median.toFixed(0)}</text>`;
+        });
+      });
+
+      let p2Legend = `<rect x="${p2.x0 + 10}" y="${p2.y0 + 8}" width="185" height="46" rx="5" fill="#ffffff" fill-opacity="0.92" stroke="#d1d5db"/>`;
+      pSeries.forEach((s, i) => {
+        const ly = p2.y0 + 23 + i * 19;
+        p2Legend += `<rect x="${p2.x0 + 18}" y="${ly - 8}" width="14" height="10" fill="${s.color}" fill-opacity="0.86" rx="2"/>`;
+        p2Legend += `<text x="${p2.x0 + 38}" y="${ly + 1}" font-size="11" fill="#111">${s.label}</text>`;
+      });
+
+      const svg = `
+        <svg id="fig2Svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+          <rect width="${W}" height="${H}" fill="#ffffff"/>
+          <!-- Panel (a) -->
+          <text x="${p1.x0 + p1.w / 2}" y="24" text-anchor="middle" font-size="13" font-weight="600" fill="#111">(a) Live browser encrypt + decrypt per name (${report.reps} runs, IQR)</text>
+          ${p1Grid}
+          <rect x="${p1.x0}" y="${p1.y0}" width="${p1.w}" height="${p1.h}" fill="none" stroke="#374151" stroke-width="1.2"/>
+          ${p1Lines}
+          ${p1XLabels}
+          ${p1Legend}
+          <text x="${p1.x0 + p1.w / 2}" y="${H - 18}" text-anchor="middle" font-size="12" fill="#111">Batch size N (patient names)</text>
+          <text x="18" y="${p1.y0 + p1.h / 2}" text-anchor="middle" font-size="12" fill="#111" transform="rotate(-90 18 ${p1.y0 + p1.h / 2})">Median time per name (µs, log scale)</text>
+
+          <!-- Panel (b) -->
+          <text x="${p2.x0 + p2.w / 2}" y="24" text-anchor="middle" font-size="13" font-weight="600" fill="#111">(b) Payload scaling (HW AES-NI vs. WASM)</text>
+          ${p2Grid}
+          <rect x="${p2.x0}" y="${p2.y0}" width="${p2.w}" height="${p2.h}" fill="none" stroke="#374151" stroke-width="1.2"/>
+          ${p2Legend}
+          ${p2Bars}
+          <text x="${p2.x0 + p2.w / 2}" y="${H - 18}" text-anchor="middle" font-size="12" fill="#111">Plaintext payload size</text>
+          <text x="${p2.x0 - 44}" y="${p2.y0 + p2.h / 2}" text-anchor="middle" font-size="12" fill="#111" transform="rotate(-90 ${p2.x0 - 44} ${p2.y0 + p2.h / 2})">Median time per op (µs, log scale)</text>
+        </svg>
+      `;
+      document.getElementById("fig2Wrap").innerHTML = svg;
+      document.getElementById("dlFig2Svg").disabled = false;
+      document.getElementById("dlFig2Png").disabled = false;
+    }
+
+    document.getElementById("dlFig2Svg").addEventListener("click", () => {
+      downloadSvg(document.getElementById("fig2Svg"), "fig_benchmark_browser.svg");
+    });
+    document.getElementById("dlFig2Png").addEventListener("click", () => {
+      downloadPngFromSvg(document.getElementById("fig2Svg"), "fig_benchmark_browser.png", 3);
+    });
+
+    // ---------------------------------------------------------------- Full Live Browser Benchmark Runner
+    let lastReport = null;
+    const statusEl = document.getElementById("status");
+    const runBtn = document.getElementById("runBtn");
+    const yieldFrame = () => new Promise((r) => setTimeout(r, 15));
+
+    const firstNames = [
+      "James", "Robert", "John", "Michael", "David", "William", "Richard", "Joseph", "Thomas", "Christopher",
+      "Mary", "Patricia", "Jennifer", "Linda", "Elizabeth", "Barbara", "Susan", "Jessica", "Sarah", "Karen",
+      "Marco", "Giulia", "Alessandro", "Francesca", "Matteo", "Chiara", "Lorenzo", "Elena", "Andrea", "Sara",
+    ];
+    const lastNames = [
+      "Smith", "Johnson", "Williams", "Jones", "Brown", "Garcia", "Miller", "Davis", "Rodriguez", "Martinez",
+      "Rossi", "Russo", "Ferrari", "Esposito", "Bianchi", "Romano", "Colombo", "Ricci", "Marino", "Greco",
+    ];
+    const makeNames = (n) => Array.from({ length: n }, (_, i) => `${firstNames[i % firstNames.length]} ${lastNames[(i * 7) % lastNames.length]}`);
+
+    runBtn.addEventListener("click", async () => {
+      runBtn.disabled = true;
+      const REPS = parseInt(document.getElementById("repsSelect").value, 10) || 30;
+      const includePureJs = document.getElementById("includePureJs").checked;
+      const dek = generateDek();
+      const { rkPref, rkSuff } = await deriveSubkeysJS(dek);
+      const wc = await makeWebCryptoHelper(dek);
+
+      statusEl.textContent = "Warming up JIT and WebAssembly...";
+      await yieldFrame();
+      for (let i = 0; i < 60; i++) {
+        const c = encryptText(dek, "Mario Rossi", 3, "name", `w-${i}`);
+        decryptText(dek, c, "name", `w-${i}`);
+        await wc.encDec("Mario Rossi", "name", `w-${i}`);
+        if (includePureJs && i < 10) {
+          const jc = encryptTextWithExpandedJS(rkPref, rkSuff, "Mario Rossi", 3, "name", `w-${i}`);
+          decryptTextWithExpandedJS(rkPref, rkSuff, jc, "name", `w-${i}`);
+        }
+      }
+
+      // 1. Batch encrypt+decrypt (N = 50, 100, 150, 200, 250)
+      const BATCH_SIZES = [50, 100, 150, 200, 250];
+      const batchResults = {};
+      for (const N of BATCH_SIZES) {
+        statusEl.textContent = `Benchmarking batch size N=${N} (${REPS} runs)...`;
+        await yieldFrame();
+        const names = makeNames(N);
+        const wasmP0 = [], wasmP3 = [], webCrypto = [], pureJs = [];
+
+        for (let r = 0; r < REPS; r++) {
+          // Run enough inner ops (>= 400) so browser 0.1 ms timer clamping is negligible
+          const mult = Math.max(1, Math.ceil(400 / N));
+          const total = N * mult;
+
+          let t0 = performance.now();
+          for (let m = 0; m < mult; m++) {
+            for (let i = 0; i < N; i++) {
+              const ct = encryptText(dek, names[i], 0, "name", String(i));
+              decryptText(dek, ct, "name", String(i));
+            }
+          }
+          wasmP0.push(((performance.now() - t0) * 1000) / total);
+
+          t0 = performance.now();
+          for (let m = 0; m < mult; m++) {
+            for (let i = 0; i < N; i++) {
+              const ct = encryptText(dek, names[i], 3, "name", String(i));
+              decryptText(dek, ct, "name", String(i));
+            }
+          }
+          wasmP3.push(((performance.now() - t0) * 1000) / total);
+
+          t0 = performance.now();
+          for (let i = 0; i < N; i++) {
+            await wc.encDec(names[i], "name", String(i));
+          }
+          webCrypto.push(((performance.now() - t0) * 1000) / N);
+
+          if (includePureJs) {
+            const jsCount = Math.min(N, 50);
+            t0 = performance.now();
+            for (let i = 0; i < jsCount; i++) {
+              const ct = encryptTextWithExpandedJS(rkPref, rkSuff, names[i], 3, "name", String(i));
+              decryptTextWithExpandedJS(rkPref, rkSuff, ct, "name", String(i));
+            }
+            pureJs.push(((performance.now() - t0) * 1000) / jsCount);
+          }
+        }
+        batchResults[N] = {
+          wasm_pref0_us: summarize(wasmP0),
+          wasm_pref3_us: summarize(wasmP3),
+          webcrypto_gcm_us: summarize(webCrypto),
+          pure_js_gcmsiv_us: includePureJs ? summarize(pureJs) : null,
+        };
+      }
+
+      // 2. Payload scaling (16 B, 256 B, 4096 B)
+      const payloadResults = {};
+      for (const size of [16, 256, 4096]) {
+        statusEl.textContent = `Benchmarking payload size ${size} B (${REPS} runs)...`;
+        await yieldFrame();
+        const sample = "A".repeat(size);
+        const M = size === 4096 ? 60 : 250;
+        const wasmP0 = [], wcArr = [];
+        for (let r = 0; r < REPS; r++) {
+          let t0 = performance.now();
+          for (let i = 0; i < M; i++) {
+            const ct = encryptText(dek, sample, 0, "note", String(i));
+            decryptText(dek, ct, "note", String(i));
+          }
+          wasmP0.push(((performance.now() - t0) * 1000) / M);
+
+          t0 = performance.now();
+          for (let i = 0; i < M; i++) {
+            await wc.encDec(sample, "note", String(i));
+          }
+          wcArr.push(((performance.now() - t0) * 1000) / M);
+        }
+        payloadResults[size] = {
+          wasm_pref0_us: summarize(wasmP0),
+          webcrypto_gcm_us: summarize(wcArr),
+        };
+      }
+
+      // 3. Bucket decrypt + filter + REAL DOM rendering (555 and 1,567 rows x 2 cols)
+      const domSandbox = document.getElementById("domSandbox");
+      const bucketWorkloads = {};
+      for (const rowsCount of [555, 1567]) {
+        statusEl.textContent = `Benchmarking bucket decrypt + DOM render (${rowsCount} rows x 2 cols)...`;
+        await yieldFrame();
+        const rowsWasm = [], rowsWc = [];
+        for (let i = 0; i < rowsCount; i++) {
+          const fn = firstNames[i % firstNames.length];
+          const sn = lastNames[(i * 7) % lastNames.length];
+          rowsWasm.push({
+            id: `p-${i}`,
+            fn: encryptText(dek, fn, 0, "firstname", `p-${i}`),
+            sn: encryptText(dek, sn, 0, "surname", `p-${i}`),
+          });
+          rowsWc.push({
+            id: `p-${i}`,
+            fn: await wc.encryptOnly(fn, "firstname", `p-${i}`),
+            sn: await wc.encryptOnly(sn, "surname", `p-${i}`),
+          });
+        }
+        const wasmMs = [], wcMs = [];
+        const bReps = Math.min(REPS, 15);
+        for (let r = 0; r < bReps; r++) {
+          let t0 = performance.now();
+          const frag = document.createDocumentFragment();
+          for (const row of rowsWasm) {
+            const f = decryptText(dek, row.fn, "firstname", row.id);
+            const s = decryptText(dek, row.sn, "surname", row.id);
+            if (normalizeSearch(f).startsWith("mar")) {
+              const div = document.createElement("div");
+              div.textContent = `${row.id}: ${f} ${s}`;
+              frag.appendChild(div);
+            }
+          }
+          domSandbox.replaceChildren(frag);
+          wasmMs.push(performance.now() - t0);
+
+          t0 = performance.now();
+          const frag2 = document.createDocumentFragment();
+          for (const row of rowsWc) {
+            const f = await wc.decryptOnly(row.fn, "firstname", row.id);
+            const s = await wc.decryptOnly(row.sn, "surname", row.id);
+            if (normalizeSearch(f).startsWith("mar")) {
+              const div = document.createElement("div");
+              div.textContent = `${row.id}: ${f} ${s}`;
+              frag2.appendChild(div);
+            }
+          }
+          domSandbox.replaceChildren(frag2);
+          wcMs.push(performance.now() - t0);
+        }
+        bucketWorkloads[rowsCount] = {
+          wasm_decrypt_dom_ms: summarize(wasmMs),
+          webcrypto_decrypt_dom_ms: summarize(wcMs),
+        };
+      }
+
+      // 4. Mode 3 local encrypted index (20,000 patients: WASM vs Web Crypto AES-GCM)
+      statusEl.textContent = "Benchmarking Mode 3 local encrypted index (20,000 patients, WASM & Web Crypto)...";
+      await yieldFrame();
+      const N_LOCAL = 20000;
+      const encRows20k = [];
+      const wcRows20k = [];
+      for (let i = 0; i < N_LOCAL; i++) {
+        const id = `p-${i}`;
+        const fn = firstNames[i % firstNames.length];
+        const sn = lastNames[(i * 7) % lastNames.length];
+        encRows20k.push({
+          id,
+          updatedAt: 1700000000 + i,
+          fields: {
+            firstname: encryptText(dek, fn, 0, "firstname", id),
+            surname: encryptText(dek, sn, 0, "surname", id),
+          },
+        });
+        wcRows20k.push({
+          id,
+          fn: await wc.encryptOnly(fn, "firstname", id),
+          sn: await wc.encryptOnly(sn, "surname", id),
+        });
+      }
+      const api = { decryptText, normalizeSearch, encryptIndexBlob, decryptIndexBlob };
+      const syncMs = [], wcSyncMs = [], reloadMs = [], wcReloadMs = [], queryUs = [];
+      for (let r = 0; r < 3; r++) {
+        const idx = new LocalEncryptedIndex(api, "patients_20k");
+        let t0 = performance.now();
+        idx.ingestEncryptedRows(dek, encRows20k);
+        syncMs.push(performance.now() - t0);
+
+        const blob = idx.exportEncryptedBlob(dek);
+        const idx2 = new LocalEncryptedIndex(api, "patients_20k");
+        t0 = performance.now();
+        idx2.importEncryptedBlob(dek, blob);
+        reloadMs.push(performance.now() - t0);
+
+        // Web Crypto initial sync decrypt (40,000 encrypted fields)
+        const wcMap = new Map();
+        t0 = performance.now();
+        for (const row of wcRows20k) {
+          const f = await wc.decryptOnly(row.fn, "firstname", row.id);
+          const s = await wc.decryptOnly(row.sn, "surname", row.id);
+          wcMap.set(row.id, { f, s });
+        }
+        wcSyncMs.push(performance.now() - t0);
+
+        // Web Crypto single-blob cache reload (AES-GCM hardware acceleration on ~5 MB JSON)
+        const plainJson = JSON.stringify({ lastSync: 1700020000, entries: Array.from(idx.entries.values()) });
+        const wcBlob = await wc.encryptBlob(plainJson, "patients_20k");
+        t0 = performance.now();
+        JSON.parse(await wc.decryptBlob(wcBlob, "patients_20k"));
+        wcReloadMs.push(performance.now() - t0);
+
+        t0 = performance.now();
+        for (let q = 0; q < 200; q++) {
+          idx2.search({ firstname: "Mar", surname: "Ros" }, { mode: "prefix", limit: 50 });
+        }
+        queryUs.push(((performance.now() - t0) * 1000) / 200);
+      }
+
+      // 5. Argon2id inside Web Worker (measure latency + UI main-thread max frame jank!)
+      statusEl.textContent = "Benchmarking Argon2id (64 MiB, t=10, p=4) in Web Worker + measuring UI frame jank...";
+      await yieldFrame();
+      const master = generateSecret();
+      const pepper = deriveUserPepper(master, "clinician-1");
+      const { publicKey, privateSlot } = JSON.parse(createUserIdentity("correct horse battery", pepper, "clinician-1"));
+      const wrappedDek = wrapDekForUser(dek, publicKey, "clinician-1");
+
+      const worker = new Worker("./js/encdec-worker.js", { type: "module" });
+      const callWorker = (op, payload) => new Promise((resolve, reject) => {
+        const id = crypto.randomUUID();
+        const onMsg = (e) => {
+          if (e.data.id !== id) return;
+          worker.removeEventListener("message", onMsg);
+          e.data.ok ? resolve(e.data.result) : reject(new Error(e.data.error));
+        };
+        worker.addEventListener("message", onMsg);
+        worker.postMessage({ id, op, payload });
+      });
+
+      const workerArgonMs = [];
+      let maxFrameGapMs = 0;
+      for (let r = 0; r < 3; r++) {
+        let running = true;
+        let lastFrame = performance.now();
+        const trackFrames = () => {
+          const now = performance.now();
+          maxFrameGapMs = Math.max(maxFrameGapMs, now - lastFrame);
+          lastFrame = now;
+          if (running) requestAnimationFrame(trackFrames);
+        };
+        requestAnimationFrame(trackFrames);
+        const t0 = performance.now();
+        await callWorker("unlockUserSlot", {
+          password: "correct horse battery",
+          userPepper: pepper,
+          userId: "clinician-1",
+          privateSlot,
+          wrappedDek,
+        });
+        workerArgonMs.push(performance.now() - t0);
+        running = false;
+        await yieldFrame();
+      }
+      worker.terminate();
+
+      // X25519 revocation re-wrap for 100 users (WASM X25519 vs Web Crypto ECDH P-256)
+      const newDek = generateDek();
+      const rewrap100 = [];
+      for (let r = 0; r < 10; r++) {
+        const t0 = performance.now();
+        for (let u = 0; u < 100; u++) wrapDekForUser(newDek, publicKey, `u-${u}`);
+        rewrap100.push(performance.now() - t0);
+      }
+
+      const wcRecipient = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+      const dekBytes = fastHexDec(newDek);
+      const wcRewrap100 = [];
+      for (let r = 0; r < 5; r++) {
+        const t0 = performance.now();
+        for (let u = 0; u < 100; u++) {
+          const eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+          const ss = await crypto.subtle.deriveBits({ name: "ECDH", public: wcRecipient.publicKey }, eph.privateKey, 256);
+          const wk = await crypto.subtle.importKey("raw", ss, { name: "AES-GCM" }, false, ["encrypt"]);
+          await crypto.subtle.encrypt({ name: "AES-GCM", iv: crypto.getRandomValues(new Uint8Array(12)) }, wk, dekBytes);
+        }
+        wcRewrap100.push(performance.now() - t0);
+      }
+
+      lastReport = {
+        environment: {
+          userAgent: navigator.userAgent,
+          hardwareConcurrency: navigator.hardwareConcurrency || null,
+          crossOriginIsolated: window.crossOriginIsolated,
+          timestamp: new Date().toISOString(),
+        },
+        reps: REPS,
+        batch_encdec: batchResults,
+        payload_scaling: payloadResults,
+        bucket_dom_workloads: bucketWorkloads,
+        local_index_20k: {
+          initial_sync_decrypt_ms: summarize(syncMs),
+          webcrypto_initial_sync_decrypt_ms: summarize(wcSyncMs),
+          blob_reload_ms: summarize(reloadMs),
+          webcrypto_blob_reload_ms: summarize(wcReloadMs),
+          local_query_us: summarize(queryUs),
+        },
+        kdf_and_revocation: {
+          worker_argon2id_open_ms: summarize(workerArgonMs),
+          main_thread_max_frame_gap_ms: Number(maxFrameGapMs.toFixed(1)),
+          x25519_rewrap_100_users_ms: summarize(rewrap100),
+          webcrypto_ecdh_p256_rewrap_100_users_ms: summarize(wcRewrap100),
+        },
+      };
+
+      renderFig2Plots(lastReport);
+
+      const fmt = (st, unit, dec = 1) =>
+        `${st.median.toFixed(dec)} ${unit} [${st.q25.toFixed(dec)}–${st.q75.toFixed(dec)}]`;
+
+      document.getElementById("workloadBody").innerHTML = `
+        <tr>
+          <td>Bucket decrypt + filter + DOM render (555 rows &times; 2 cols, b=6)</td>
+          <td><b>${fmt(bucketWorkloads[555].wasm_decrypt_dom_ms, "ms")}</b></td>
+          <td>${fmt(bucketWorkloads[555].webcrypto_decrypt_dom_ms, "ms")}</td>
+          <td>Includes real DOM insertion</td>
+        </tr>
+        <tr>
+          <td>Bucket decrypt + filter + DOM render (1,567 rows &times; 2 cols, b=4)</td>
+          <td><b>${fmt(bucketWorkloads[1567].wasm_decrypt_dom_ms, "ms")}</b></td>
+          <td>${fmt(bucketWorkloads[1567].webcrypto_decrypt_dom_ms, "ms")}</td>
+          <td>Includes real DOM insertion</td>
+        </tr>
+        <tr>
+          <td>Mode 3 initial sync + decrypt (20,000 patients &times; 2 cols)</td>
+          <td><b>${fmt(lastReport.local_index_20k.initial_sync_decrypt_ms, "ms", 0)}</b></td>
+          <td>${fmt(lastReport.local_index_20k.webcrypto_initial_sync_decrypt_ms, "ms", 0)}</td>
+          <td>Zero query leakage (40,000 field decrypts)</td>
+        </tr>
+        <tr>
+          <td>Mode 3 encrypted cache reload (~5 MB IndexedDB blob)</td>
+          <td><b>${fmt(lastReport.local_index_20k.blob_reload_ms, "ms", 0)}</b></td>
+          <td>${fmt(lastReport.local_index_20k.webcrypto_blob_reload_ms, "ms", 0)}</td>
+          <td>Single large blob (HW AES-NI vs. fixsliced WASM)</td>
+        </tr>
+        <tr>
+          <td>Mode 3 local multi-field search (20,000 patients)</td>
+          <td><b>${fmt(lastReport.local_index_20k.local_query_us, "µs", 0)}</b></td>
+          <td>Same (in-memory JS)</td>
+          <td>Prefix / substring, 100% offline</td>
+        </tr>
+        <tr>
+          <td>Argon2id slot open in Web Worker (64 MiB, t=10, p=4)</td>
+          <td><b>${fmt(lastReport.kdf_and_revocation.worker_argon2id_open_ms, "ms", 0)}</b></td>
+          <td>Not supported in Web Crypto API</td>
+          <td>Max main-thread frame gap: <b>${lastReport.kdf_and_revocation.main_thread_max_frame_gap_ms} ms</b> (UI stays smooth)</td>
+        </tr>
+        <tr>
+          <td>Asymmetric DEK revocation re-wrap (100 remaining clinicians)</td>
+          <td><b>${fmt(lastReport.kdf_and_revocation.x25519_rewrap_100_users_ms, "ms")}</b> (X25519)</td>
+          <td>${fmt(lastReport.kdf_and_revocation.webcrypto_ecdh_p256_rewrap_100_users_ms, "ms")} (ECDH P-256)</td>
+          <td>Zero user passwords needed</td>
+        </tr>
+      `;
+
+      document.getElementById("copyJsonBtn").disabled = false;
+      document.getElementById("dlJsonBtn").disabled = false;
+      statusEl.textContent = "Done! Figure 2 plots and clinical workload table rendered from live browser measurements.";
+      runBtn.disabled = false;
+    });
+
+    document.getElementById("copyJsonBtn").addEventListener("click", async () => {
+      if (!lastReport) return;
+      await navigator.clipboard.writeText(JSON.stringify(lastReport, null, 2));
+      statusEl.textContent = "JSON results copied to clipboard.";
+    });
+
+    document.getElementById("dlJsonBtn").addEventListener("click", () => {
+      if (!lastReport) return;
+      const blob = new Blob([JSON.stringify(lastReport, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "browser_bench_results.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+
+</html>

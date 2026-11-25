@@ -43,8 +43,12 @@ node tests/normalize.mjs
 node tests/search_tag.mjs
 node init_db.mjs
 
-# Reproducible crypto benchmarks (Web Crypto vs WASM vs @noble/ciphers vs Pure JS)
+# Reproducible crypto benchmarks (Node.js: Web Crypto vs WASM vs @noble/ciphers vs Pure JS)
 node experiments/bench_crypto.mjs
+
+# Live browser demo & 30-run browser benchmark (serve locally via python3 -m http.server 8000):
+#   http://localhost:8000/index.html      (interactive form, Web Worker isolation & key lifecycle)
+#   http://localhost:8000/benchmark.html  (30-run browser benchmark + downloadable Fig. 2 SVG/PNG plots)
 
 # Multi-seed leakage-abuse experiments (heavy-tailed clinical registry + auxiliary sex LAA)
 python experiments/bucket_leakage.py --n 20000 --seeds 20

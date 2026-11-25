@@ -140,6 +140,18 @@ async function makeWebCryptoHelper(dekHex) {
       const ctBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, cryptoKey, pt);
       return `wc..${fastHexEnc(nonce)}.${fastHexEnc(new Uint8Array(ctBuf))}`;
     },
+    async encryptBlob(plaintextStr, aadStr) {
+      const nonce = new Uint8Array(12);
+      crypto.getRandomValues(nonce);
+      const aad = te.encode(aadStr);
+      const ctBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, cryptoKey, te.encode(plaintextStr));
+      return { nonce, ct: new Uint8Array(ctBuf) };
+    },
+    async decryptBlob(blobObj, aadStr) {
+      const aad = te.encode(aadStr);
+      const decBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: blobObj.nonce, additionalData: aad }, cryptoKey, blobObj.ct);
+      return td.decode(new Uint8Array(decBuf));
+    },
   };
 }
 
@@ -360,24 +372,32 @@ for (const rowsCount of [200, 555, 1567]) {
   );
 }
 
-// Mode 3: Client-Cached Local Encrypted Index (20,000 patients x 2 fields)
+// Mode 3: Client-Cached Local Encrypted Index (20,000 patients x 2 fields: WASM vs Web Crypto)
 console.log("Running Mode 3 local encrypted index benchmark (20,000 patients)...");
 const N_LOCAL = 20000;
 const encRows20k = [];
+const wcRows20k = [];
 for (let i = 0; i < N_LOCAL; i++) {
   const id = `p-${i}`;
+  const fn = firstNames[i % firstNames.length];
+  const sn = lastNames[(i * 7) % lastNames.length];
   encRows20k.push({
     id,
     updatedAt: 1700000000 + i,
     fields: {
-      firstname: encryptText(dek, firstNames[i % firstNames.length], 0, "firstname", id),
-      surname: encryptText(dek, lastNames[(i * 7) % lastNames.length], 0, "surname", id),
+      firstname: encryptText(dek, fn, 0, "firstname", id),
+      surname: encryptText(dek, sn, 0, "surname", id),
     },
+  });
+  wcRows20k.push({
+    id,
+    fn: await wc.encryptOnly(fn, "firstname", id),
+    sn: await wc.encryptOnly(sn, "surname", id),
   });
 }
 const rawWireBytes = Buffer.byteLength(JSON.stringify(encRows20k), "utf8");
 const api = { decryptText, normalizeSearch, encryptIndexBlob, decryptIndexBlob };
-const syncMs = [], exportMs = [], importMs = [], queryUs = [];
+const syncMs = [], wcSyncMs = [], exportMs = [], importMs = [], wcImportMs = [], queryUs = [];
 let blobBytes = 0;
 for (let r = 0; r < 5; r++) {
   const idx = new LocalEncryptedIndex(api, "patients_20k");
@@ -395,6 +415,21 @@ for (let r = 0; r < 5; r++) {
   idx2.importEncryptedBlob(dek, blob);
   importMs.push(performance.now() - t0);
 
+  const wcMap = new Map();
+  t0 = performance.now();
+  for (const row of wcRows20k) {
+    const f = await wc.decryptOnly(row.fn, "firstname", row.id);
+    const s = await wc.decryptOnly(row.sn, "surname", row.id);
+    wcMap.set(row.id, { f, s });
+  }
+  wcSyncMs.push(performance.now() - t0);
+
+  const plainJson = JSON.stringify({ lastSync: 1700020000, entries: Array.from(idx.entries.values()) });
+  const wcBlob = await wc.encryptBlob(plainJson, "patients_20k");
+  t0 = performance.now();
+  JSON.parse(await wc.decryptBlob(wcBlob, "patients_20k"));
+  wcImportMs.push(performance.now() - t0);
+
   t0 = performance.now();
   for (let q = 0; q < 200; q++) {
     idx2.search({ firstname: "Mar", surname: "Ros" }, { mode: "prefix", limit: 50 });
@@ -406,14 +441,16 @@ const localIndexResults = {
   sync_payload_mb: rawWireBytes / (1024 * 1024),
   encrypted_blob_mb: blobBytes / (1024 * 1024),
   initial_sync_decrypt_ms: summarize(syncMs),
+  webcrypto_initial_sync_decrypt_ms: summarize(wcSyncMs),
   export_encrypted_blob_ms: summarize(exportMs),
   import_encrypted_blob_ms: summarize(importMs),
+  webcrypto_import_encrypted_blob_ms: summarize(wcImportMs),
   local_query_us: summarize(queryUs),
 };
 console.log(
   `Local Index (20k patients): wire=${localIndexResults.sync_payload_mb.toFixed(2)} MB, ` +
-  `initial sync+decrypt=${localIndexResults.initial_sync_decrypt_ms.median.toFixed(0)} ms, ` +
-  `blob load=${localIndexResults.import_encrypted_blob_ms.median.toFixed(0)} ms, ` +
+  `WASM sync=${localIndexResults.initial_sync_decrypt_ms.median.toFixed(0)} ms (WC=${localIndexResults.webcrypto_initial_sync_decrypt_ms.median.toFixed(0)} ms), ` +
+  `WASM blob=${localIndexResults.import_encrypted_blob_ms.median.toFixed(0)} ms (WC=${localIndexResults.webcrypto_import_encrypted_blob_ms.median.toFixed(0)} ms), ` +
   `query=${localIndexResults.local_query_us.median.toFixed(0)} µs`
 );
 
@@ -435,7 +472,7 @@ for (let r = 0; r < 5; r++) {
   if (out !== dek) throw new Error("KDF roundtrip failed");
 }
 
-// Revocation: re-wrap new DEK for 100 remaining clinicians using their stored public keys
+// Revocation: re-wrap new DEK for 100 remaining clinicians (WASM X25519 vs Web Crypto ECDH P-256)
 const rewrap100Ms = [];
 const newDek = generateDek();
 for (let r = 0; r < 10; r++) {
@@ -445,15 +482,32 @@ for (let r = 0; r < 10; r++) {
   }
   rewrap100Ms.push(performance.now() - t0);
 }
+
+const wcRecipient = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+const newDekBytes = fastHexDec(newDek);
+const wcRewrap100Ms = [];
+for (let r = 0; r < 5; r++) {
+  const t0 = performance.now();
+  for (let u = 0; u < 100; u++) {
+    const eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+    const ss = await crypto.subtle.deriveBits({ name: "ECDH", public: wcRecipient.publicKey }, eph.privateKey, 256);
+    const wk = await crypto.subtle.importKey("raw", ss, { name: "AES-GCM" }, false, ["encrypt"]);
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv: crypto.getRandomValues(new Uint8Array(12)) }, wk, newDekBytes);
+  }
+  wcRewrap100Ms.push(performance.now() - t0);
+}
+
 const kdfResults = {
   argon2id_create_identity_ms: summarize(kdfCreateMs),
   argon2id_open_slot_ms: summarize(kdfOpenMs),
   x25519_rewrap_100_users_ms: summarize(rewrap100Ms),
+  webcrypto_ecdh_p256_rewrap_100_users_ms: summarize(wcRewrap100Ms),
 };
 console.log(
   `Argon2id (WASM): create=${kdfResults.argon2id_create_identity_ms.median.toFixed(0)} ms, ` +
   `open=${kdfResults.argon2id_open_slot_ms.median.toFixed(0)} ms; ` +
-  `X25519 re-wrap 100 users=${kdfResults.x25519_rewrap_100_users_ms.median.toFixed(1)} ms`
+  `Re-wrap 100 users: WASM X25519=${kdfResults.x25519_rewrap_100_users_ms.median.toFixed(1)} ms, ` +
+  `WebCrypto P-256=${kdfResults.webcrypto_ecdh_p256_rewrap_100_users_ms.median.toFixed(1)} ms`
 );
 
 // Measure storage overhead for typical 15-byte clinical identifier

@@ -1,9 +1,9 @@
 [package]
 name = "client-encdec"
-version = "2.1.0"
+version = "3.0.0"
 authors = ["M. Falda <marco.falda@unipd.it>", "A. Grassi <angela.grassi@iov.veneto.it>"]
 edition = "2021"
-description = "A package for encrypting and decrypting texts in the browser."
+description = "A WebAssembly library for client-side searchable field-level encryption in web browsers."
 repository = "https://github.com/mfalda/client-encdec"
 license = "Apache-2.0"
 
@@ -11,22 +11,23 @@ license = "Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [profile.release]
-# This makes the compiled code faster and smaller, but it makes compiling slower,
-# so it's only enabled in release mode.
+# Smaller, faster WASM binary in release mode.
 lto = true
-# Tell `rustc` to optimize for small code size.
 opt-level = "s"
 
 [dependencies]
-wasm-bindgen = "0.2.63"
+wasm-bindgen = "0.2"
 getrandom = { version = "0.2", features = ["js"] }
 aes-gcm-siv = "0.11.1"
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }
+zeroize = { version = "1", features = ["derive"] }
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
 hex = "0.4"
 rand = "0.8.5"
 unicode-normalization = "0.1"
-hmac = "0.12"
-sha2 = "0.10"
-rust-argon2 = { version = "1.0.0", default-features = false } # to be able to compile in WASM
 
 [dev-dependencies]
 serde_json = "1"

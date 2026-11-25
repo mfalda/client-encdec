@@ -15,7 +15,7 @@
   "python": "3.13.18",
   "numpy": "2.5.3",
   "faker": "40.63.0",
-  "platform": "Linux-6.18.44-fc-v819-x86_64-with-glibc2.39"
+  "platform": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39"
  },
  "static": {
   "en_US": [
@@ -572,5 +572,15 @@
     "null": 0.00778
    }
   ]
+ },
+ "top_combinations": {
+  "en_US": {
+   "k": 100,
+   "combinations": 10000,
+   "distinct_pairs": 7380,
+   "singled_out": 5508,
+   "share_singled_out": 0.5508,
+   "pref": 3
+  }
  }
 }

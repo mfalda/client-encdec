@@ -10,6 +10,14 @@ versions included).
     python3 -I experiments/bucket_leakage.py --n 20000 --seed 1
     python3 -I experiments/make_tables.py
 
+`results.json` also holds `top_combinations`: of the 100 x 100 = 10,000 combinations of the 100 most common
+Faker `en_US` first names and surnames (weights from the US Census), the share singled out by the pair of
+3-character prefixes (no random numbers; 5,508 of 10,000 = 55.1%). Controls: with whole names every
+combination is singled out, and with 1-character prefixes fewer than with 3. The first-name weights of
+Faker merge female and male names, and "most common" refers to those weights.
+
+Code style: type annotations and block-closing comments as in `stile-Python.md` (Marco's rules).
+
 Limits to keep in mind:
 * Names are those of Faker: `en_US` has US Census frequencies; `it_IT` is a flat list (no frequencies).
   First names and surnames are drawn independently. They are not real clinical data.

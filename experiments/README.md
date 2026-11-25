@@ -11,7 +11,7 @@ versions included).
     python3 -I experiments/make_tables.py
 
 `results.json` also holds `top_combinations`: of the 100 x 100 = 10,000 combinations of the 100 most common
-Faker `en_US` first names and surnames (weights from the US Census), the share singled out by the pair of
+Faker `en_US` first names and surnames (weights: see the first limit below), the share singled out by the pair of
 3-character prefixes (no random numbers; 5,508 of 10,000 = 55.1%). Controls: with whole names every
 combination is singled out, and with 1-character prefixes fewer than with 3. The first-name weights of
 Faker merge female and male names, and "most common" refers to those weights.
@@ -19,7 +19,9 @@ Faker merge female and male names, and "most common" refers to those weights.
 Code style: type annotations and block-closing comments as in `stile-Python.md` (Marco's rules).
 
 Limits to keep in mind:
-* Names are those of Faker: `en_US` has US Census frequencies; `it_IT` is a flat list (no frequencies).
+* Names are those of Faker: `en_US` has weights derived from US data (first names: SSA top 200 per decade,
+  1960s-1990s; surnames: top 1000 from US Census data, as stated in the Faker source); `it_IT` is a flat
+  list (no frequencies). The lists depend on the version of Faker (40.63.0 here).
   First names and surnames are drawn independently. They are not real clinical data.
 * Only 3-character prefixes were tested; there are 366 (en_US) and 249 (it_IT) distinct ones, so labels
   of more than about 9 bits add little.

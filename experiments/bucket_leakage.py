@@ -1,9 +1,10 @@
 """Leakage of bucketed search labels (static snapshot and query stream).
 
 Labels follow search_tag_core (HMAC-SHA256 truncated to b bits); here they are generated with the same
-construction in Python and cross-checked against tests/tag_vectors.json. Names: Faker en_US (frequencies
-from the US Census, weighted) and it_IT (flat lists: no frequencies available) -- see the README of this
-folder for the limits. Run: python3 experiments/bucket_leakage.py [--n 20000] [--seed 1]
+construction in Python and cross-checked against tests/tag_vectors.json. Names: Faker en_US (first names:
+top 200 per decade, 1960s-1990s, from the US Social Security Administration; surnames: top 1000 from US
+Census data; weights derived from the counts, as stated in the Faker source) and it_IT (flat lists: no
+frequencies available) -- see the README of this folder for the limits. Run: python3 experiments/bucket_leakage.py [--n 20000] [--seed 1]
 
 Besides the label experiments, the script computes how many of the k x k combinations of the k most common
 US first names and surnames are singled out by the pair of their prefixes (key "top_combinations").

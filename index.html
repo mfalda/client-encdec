@@ -3,273 +3,166 @@
 
 <head>
   <meta charset="utf-8" />
-  <title>Client EncDec example</title>
+  <title>client-encdec v3.0 — Browser Demo &amp; Benchmark</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script src="https://cdn.plot.ly/plotly-2.20.0.min.js" charset="utf-8"></script>
   <link rel="stylesheet" href="https://www.w3schools.com/w3css/4/w3.css">
 </head>
 
 <body>
-  <div class="w3-container w3-purple">
-    <h2>Input Form (encryptText / decryptText / searchToken)</h2>
+  <div class="w3-container w3-indigo">
+    <h2>client-encdec v3.0 — Safe Form, Web Worker Isolation &amp; Benchmarks</h2>
   </div>
 
+  <!-- Safe non-mutating form: visible inputs stay plaintext; submission builds an encrypted payload -->
   <form class="w3-container" id="demoForm">
     <p>
-      <label>First Name (click to decrypt on focus, leave field to encrypt on blur)</label>
-      <input class="w3-input encrypted" id="firstname" name="firstname" value="John" type="text">
+      <label>Patient Record ID (bound in canonical AAD to prevent row-swapping)</label>
+      <input class="w3-input" id="recordId" name="recordId" value="patient-1001" type="text">
     </p>
     <p>
-      <label>Last Name</label>
-      <input class="w3-input encrypted" id="lastname" name="lastname" value="Smith" type="text">
+      <label>First Name</label>
+      <input class="w3-input encrypted" id="firstname" name="firstname" value="Mario" type="text">
     </p>
     <p>
-      <label>Search Prefix on First Name (<code>searchToken</code>)</label>
-      <input class="w3-input" id="searchPrefix" value="Joh" type="text">
+      <label>Surname</label>
+      <input class="w3-input encrypted" id="surname" name="surname" value="Rossi" type="text">
     </p>
-    <p id="searchResult" class="w3-small w3-text-dark-grey"></p>
+    <p>
+      <button class="w3-button w3-indigo" type="submit">Encrypt Payload (without mutating inputs)</button>
+    </p>
+    <pre id="submitOutput" class="w3-code w3-small"></pre>
   </form>
 
-  <div class="w3-container w3-purple">
-    <h2>Slot &amp; Key Lifecycle Demo (all exported v2 functions)</h2>
+  <div class="w3-container w3-indigo">
+    <h3>v3 Key Lifecycle (Per-User Pepper, X25519 Revocation, 2-of-3 Shamir Escrow)</h3>
   </div>
-  <div class="w3-container w3-small" id="lifecycleDemo"></div>
+  <div class="w3-container w3-small" id="lifecycleDemo">Running v3 lifecycle verification...</div>
 
-  <div class="w3-container w3-purple">
-    <h2>Benchmarks</h2>
+  <div class="w3-container w3-indigo">
+    <h3>Browser Benchmark: Web Crypto API (AES-GCM) vs. WASM v3 (AES-GCM-SIV) vs. Pure JS</h3>
   </div>
-
-  <div id="barPlot"></div>
-  <div id="messages" class="w3-container">Running benchmarks ...</div>
+  <div id="messages" class="w3-container w3-small">Running benchmarks...</div>
 
   <script type="module">
     import init, {
       generateDek,
       generateSecret,
-      createSlot,
-      openSlot,
-      changePassword,
-      rotateSecret,
+      deriveUserPepper,
+      createUserIdentity,
+      wrapDekForUser,
+      openUserSlot,
+      generateEscrowKeypair,
+      openEscrowWrap,
+      splitSecret,
+      combineShares,
       encryptText,
-      searchToken,
       decryptText,
-      reencryptText
+      searchTag,
+      reencryptText,
     } from "./pkg/client_encdec.js";
-    import { encryptTextJS, decryptTextJS } from "./js/aes-gcm-siv.js";
-
-    const PWD = "O&3p5#2";
-    const USER_ID = "demo";
-    const PREF_LEN = 3;
+    import { deriveSubkeysJS, encryptTextWithExpandedJS, decryptTextWithExpandedJS, hexDecode, hexEncode } from "./js/aes-gcm-siv.js";
 
     await init();
 
-    // 1. generateSecret, generateDek, createSlot, openSlot
-    let secret = generateSecret();
-    let dek = generateDek();
-    const tKdf0 = performance.now();
-    let slot = createSlot(PWD, secret, USER_ID, dek);
-    let key = openSlot(PWD, secret, USER_ID, slot);
-    const kdfSec = ((performance.now() - tKdf0) / 2000).toFixed(2);
+    // 1. Key lifecycle demo (per-user pepper + X25519 revocation + Shamir escrow)
+    const masterSecret = generateSecret();
+    const dek1 = generateDek();
+    const pAlice = deriveUserPepper(masterSecret, "alice");
+    const pBob = deriveUserPepper(masterSecret, "bob");
 
-    // 2. Demonstrate changePassword, rotateSecret, and reencryptText
-    const newPwd = "N3w$Passphrase!";
-    const slotAfterPwdChange = changePassword(PWD, newPwd, secret, USER_ID, slot);
-    const keyAfterPwdChange = openSlot(newPwd, secret, USER_ID, slotAfterPwdChange);
+    const t0 = performance.now();
+    const aliceId = JSON.parse(createUserIdentity("alice-passphrase", pAlice, "alice"));
+    const kdfMs = (performance.now() - t0).toFixed(0);
+    const bobId = JSON.parse(createUserIdentity("bob-passphrase", pBob, "bob"));
 
-    const newSecret = generateSecret();
-    const slotAfterSecretRot = rotateSecret(newPwd, secret, newSecret, USER_ID, slotAfterPwdChange);
-    const keyAfterSecretRot = openSlot(newPwd, newSecret, USER_ID, slotAfterSecretRot);
+    const wrapAlice1 = wrapDekForUser(dek1, aliceId.publicKey, "alice");
+    const wrapBob1 = wrapDekForUser(dek1, bobId.publicKey, "bob");
+    const unwrappedAlice = openUserSlot("alice-passphrase", pAlice, "alice", aliceId.privateSlot, wrapAlice1);
 
-    const sampleCt = encryptText(key, "John", PREF_LEN, "firstname");
-    const rotatedDek = generateDek();
-    const reencryptedCt = reencryptText(key, rotatedDek, sampleCt, PREF_LEN, "firstname");
-    const decryptedAfterRot = decryptText(rotatedDek, reencryptedCt, "firstname");
+    // Revocation: rotate DEK and re-wrap for Bob using ONLY bobId.publicKey (no password!)
+    const dek2 = generateDek();
+    const wrapBob2 = wrapDekForUser(dek2, bobId.publicKey, "bob");
+    const unwrappedBob2 = openUserSlot("bob-passphrase", pBob, "bob", bobId.privateSlot, wrapBob2);
+
+    // Escrow 2-of-3 Shamir recovery
+    const escrow = JSON.parse(generateEscrowKeypair());
+    const escrowWrap = wrapDekForUser(dek2, escrow.publicKey, "escrow");
+    const shares = splitSecret(escrow.secretKey, 2, 3);
+    const recoveredDek = openEscrowWrap(combineShares([shares[0], shares[2]]), "escrow", escrowWrap);
+
+    // Record-binding check
+    const ctA = encryptText(dek1, "Rossi", 0, "surname", "patient-A");
+    let swapRejected = false;
+    try { decryptText(dek1, ctA, "surname", "patient-B"); } catch { swapRejected = true; }
 
     document.getElementById("lifecycleDemo").innerHTML = `
-      <p><b>1. generateSecret() &amp; generateDek():</b><br/>
-        <code>secret = ${secret}</code><br/>
-        <code>dek = ${dek}</code></p>
-      <p><b>2. createSlot(password, secret, "${USER_ID}", dek) &amp; openSlot(...):</b><br/>
-        <code>slot = ${slot}</code><br/>
-        Unwrapped DEK matches: <b>${key === dek}</b></p>
-      <p><b>3. changePassword(oldPwd, newPwd, secret, "${USER_ID}", slot):</b><br/>
-        <code>newSlot = ${slotAfterPwdChange}</code><br/>
-        DEK preserved without re-encrypting data: <b>${keyAfterPwdChange === dek}</b></p>
-      <p><b>4. rotateSecret(newPwd, oldSecret, newSecret, "${USER_ID}", newSlot):</b><br/>
-        <code>rotatedSlot = ${slotAfterSecretRot}</code><br/>
-        DEK preserved under new server secret: <b>${keyAfterSecretRot === dek}</b></p>
-      <p><b>5. reencryptText(oldDek, newDek, ct, ${PREF_LEN}, "firstname") (DEK rotation / user revocation):</b><br/>
-        <code>old ct = ${sampleCt}</code><br/>
-        <code>new ct = ${reencryptedCt}</code><br/>
-        Decrypted with new DEK: <b>${decryptedAfterRot}</b></p>
+      <ul>
+        <li><b>Argon2id (64 MiB, t=10, p=4, RustCrypto + zeroize):</b> ${kdfMs} ms</li>
+        <li><b>Alice X25519 envelope open:</b> ${unwrappedAlice === dek1}</li>
+        <li><b>Admin DEK rotation &amp; Bob re-wrap without Bob's password:</b> ${unwrappedBob2 === dek2}</li>
+        <li><b>2-of-3 Shamir Escrow Recovery:</b> ${recoveredDek === dek2}</li>
+        <li><b>Cross-patient row-swapping rejected by recordId AAD:</b> ${swapRejected}</li>
+      </ul>
     `;
 
-    // 3. Interactive form inputs (encryptText / decryptText / searchToken)
-    function updateSearchPreview() {
-      const fnVal = document.getElementById("firstname").value;
-      const q = document.getElementById("searchPrefix").value;
-      const tok = searchToken(key, q, PREF_LEN, "firstname");
-      const matches = fnVal.startsWith(tok);
-      document.getElementById("searchResult").innerHTML =
-        `<code>searchToken(key, "${q}", ${PREF_LEN}, "firstname")</code> = <code>${tok}</code> &rarr; matches encrypted First Name: <b>${matches}</b>`;
-    }
-
-    document.querySelectorAll("input.encrypted").forEach((el) => {
-      el.value = encryptText(key, el.value, PREF_LEN, el.name);
-      el.onblur = (event) => {
-        event.target.value = encryptText(key, event.target.value, PREF_LEN, event.target.name);
-        updateSearchPreview();
-      };
-      el.onfocus = (event) => {
-        event.target.value = decryptText(key, event.target.value, event.target.name);
-      };
+    // 2. Safe non-mutating form handler (no visible hex flash, no double-encryption)
+    const form = document.getElementById("demoForm");
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const recId = document.getElementById("recordId").value.trim();
+      const payload = { recordId: recId, fields: {}, tags: {} };
+      form.querySelectorAll("input.encrypted").forEach((el) => {
+        const val = el.value;
+        payload.fields[el.name] = encryptText(dek1, val, 0, el.name, recId);
+        payload.tags[el.name] = searchTag(dek1, val, 3, el.name, 6);
+      });
+      document.getElementById("submitOutput").textContent = JSON.stringify(payload, null, 2);
     });
-    document.getElementById("searchPrefix").oninput = updateSearchPreview;
-    updateSearchPreview();
 
-    // 4. Benchmarks (30 runs, median & IQR per name)
-    const labels = [50, 100, 150, 200, 250];
-    const REPETITIONS = 30;
-    const msgDiv = document.getElementById("messages");
-    msgDiv.innerHTML = `<hr/><p>Key derivation (Argon2id): ${kdfSec} s</p><p>Benchmarking WASM (${REPETITIONS} runs)...</p>`;
+    // 3. Browser benchmark (Web Crypto AES-GCM vs WASM v3 AES-GCM-SIV vs Pure JS)
+    const te = new TextEncoder();
+    const td = new TextDecoder("utf-8", { fatal: true });
+    const wcKey = await crypto.subtle.importKey("raw", hexDecode(dek1), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    const { rkPref, rkSuff } = await deriveSubkeysJS(dek1);
 
-    const wasmMedians = [], wasmIqrLow = [], wasmIqrHigh = [];
-    const jsMedians = [], jsIqrLow = [], jsIqrHigh = [];
-
-    document.body.style.cursor = "progress";
-    for (const k of labels) {
-      await new Promise((r) => setTimeout(r, 10));
-      const resWASM = benchmark(key, REPETITIONS, k, true);
-      msgDiv.innerHTML += `- WASM ${k} names: median ${resWASM.median.toFixed(2)} µs/name (IQR ${resWASM.q25.toFixed(2)}–${resWASM.q75.toFixed(2)} µs)<br/>`;
-      wasmMedians.push(resWASM.median);
-      wasmIqrLow.push(resWASM.median - resWASM.q25);
-      wasmIqrHigh.push(resWASM.q75 - resWASM.median);
+    async function wcEncDec(text, field, recId) {
+      const nonce = crypto.getRandomValues(new Uint8Array(12));
+      const aad = te.encode(`wc|${field}|${recId}`);
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, wcKey, te.encode(text)));
+      const pt = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, wcKey, ct));
+      return td.decode(pt);
     }
 
-    msgDiv.innerHTML += `<hr/><p>Benchmarking pure JavaScript AES-256-GCM-SIV (${REPETITIONS} runs)...</p>`;
-    for (const k of labels) {
-      await new Promise((r) => setTimeout(r, 10));
-      const resJS = benchmark(key, REPETITIONS, k, false);
-      msgDiv.innerHTML += `- JS ${k} names: median ${resJS.median.toFixed(2)} µs/name (IQR ${resJS.q25.toFixed(2)}–${resJS.q75.toFixed(2)} µs)<br/>`;
-      jsMedians.push(resJS.median);
-      jsIqrLow.push(resJS.median - resJS.q25);
-      jsIqrHigh.push(resJS.q75 - resJS.median);
+    const N = 200;
+    const names = Array.from({ length: N }, (_, i) => `Mario Rossi ${i}`);
+    let t = performance.now();
+    for (let i = 0; i < N; i++) {
+      const c = encryptText(dek1, names[i], 0, "name", String(i));
+      decryptText(dek1, c, "name", String(i));
     }
-    document.body.style.cursor = "default";
+    const wasmP0 = (((performance.now() - t) * 1000) / N).toFixed(1);
 
-    plotBars(labels, "WASM", "JS", wasmMedians, jsMedians, wasmIqrLow, wasmIqrHigh, jsIqrLow, jsIqrHigh);
-
-    function quantile(sorted, q) {
-      const pos = (sorted.length - 1) * q;
-      const base = Math.floor(pos);
-      const rest = pos - base;
-      if (sorted[base + 1] !== undefined) {
-        return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
-      }
-      return sorted[base];
+    t = performance.now();
+    for (let i = 0; i < N; i++) {
+      await wcEncDec(names[i], "name", String(i));
     }
+    const wcUs = (((performance.now() - t) * 1000) / N).toFixed(1);
 
-    function generateNameList(N) {
-      const firstNames = ["James", "Robert", "John", "Michael", "David", "William", "Richard", "Joseph", "Thomas", "Christopher", "Mary", "Patricia", "Jennifer", "Linda", "Elizabeth", "Barbara", "Susan", "Jessica", "Sarah", "Karen"];
-      const lastNames = ["Smith", "Johnson", "Williams", "Jones", "Brown", "Garcia", "Miller", "Davis", "Rodriguez", "Martinez"];
-      const result = [];
-      for (let i = 0; i < N; i++) {
-        const firstName = firstNames[Math.floor(Math.random() * firstNames.length)];
-        const lastName = lastNames[Math.floor(Math.random() * lastNames.length)];
-        result.push(`${firstName} ${lastName}`);
-      }
-      return result;
+    t = performance.now();
+    for (let i = 0; i < N; i++) {
+      const c = encryptTextWithExpandedJS(rkPref, rkSuff, names[i], 3, "name", String(i));
+      decryptTextWithExpandedJS(rkPref, rkSuff, c, "name", String(i));
     }
+    const jsUs = (((performance.now() - t) * 1000) / N).toFixed(1);
 
-    function benchmark(key, repetitions, totTexts, inWASM) {
-      const perNameUs = [];
-      const names = generateNameList(totTexts);
-
-      for (let i = 0; i < repetitions; i++) {
-        const t0 = performance.now();
-        for (let j = 0; j < totTexts; j++) {
-          let enc, dec;
-          if (inWASM) {
-            enc = encryptText(key, names[j], PREF_LEN, "name");
-            dec = decryptText(key, enc, "name");
-          } else {
-            enc = encryptTextJS(key, names[j], PREF_LEN, "name");
-            dec = decryptTextJS(key, enc, "name");
-          }
-          if (names[j] !== dec) {
-            throw new Error(`Mismatch: ${names[j]} != ${dec}`);
-          }
-        }
-        const elapsedUs = (performance.now() - t0) * 1000.0;
-        perNameUs.push(elapsedUs / totTexts);
-      }
-
-      perNameUs.sort((a, b) => a - b);
-      return {
-        median: quantile(perNameUs, 0.5),
-        q25: quantile(perNameUs, 0.25),
-        q75: quantile(perNameUs, 0.75)
-      };
-    }
-
-    function plotBars(labels, name1, name2, data1, data2, errMinus1, errPlus1, errMinus2, errPlus2) {
-      const trace1 = {
-        x: data1,
-        y: labels,
-        name: name1,
-        orientation: "h",
-        error_x: {
-          type: "data",
-          symmetric: false,
-          array: errPlus1,
-          arrayminus: errMinus1,
-          visible: true
-        },
-        marker: {
-          color: "rgba(55,128,191,0.6)",
-          width: 1
-        },
-        type: "bar"
-      };
-
-      const trace2 = {
-        x: data2,
-        y: labels,
-        name: name2,
-        orientation: "h",
-        type: "bar",
-        error_x: {
-          type: "data",
-          symmetric: false,
-          array: errPlus2,
-          arrayminus: errMinus2,
-          visible: true
-        },
-        marker: {
-          color: "rgba(255,153,51,0.6)",
-          width: 1
-        }
-      };
-
-      const layout = {
-        title: "Encoding / decoding benchmark (time per name)",
-        xaxis: {
-          type: "log",
-          autorange: true,
-          title: {
-            text: "microseconds per name (log)"
-          }
-        },
-        yaxis: {
-          autorange: true,
-          title: {
-            text: "names"
-          }
-        }
-      };
-
-      Plotly.newPlot("barPlot", [trace1, trace2], layout);
-    }
+    document.getElementById("messages").innerHTML = `
+      <p>Browser quick benchmark (N=${N} names):</p>
+      <ul>
+        <li><b>Web Crypto API (AES-256-GCM, HW):</b> ${wcUs} µs/name</li>
+        <li><b>WASM v3 (AES-256-GCM-SIV, prefLen=0):</b> ${wasmP0} µs/name</li>
+        <li><b>Reference Pure JS (AES-256-GCM-SIV):</b> ${jsUs} µs/name</li>
+      </ul>
+    `;
   </script>
 </body>
 

@@ -1,5 +1,6 @@
-// Pure JavaScript implementation of AES-256-GCM-SIV (RFC 8452) and v2 prefix-searchable format
-// Matching the exact specification of client-encdec v2 in src/lib.rs.
+// Pure JavaScript reference implementation of AES-256-GCM-SIV (RFC 8452) and
+// client-encdec v3 format (HKDF-SHA256 subkeys, canonical AAD with record_id binding).
+// Used both as a cross-check twin and as a pure-JS benchmark baseline.
 
 const SBOX = new Uint8Array([
   0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
@@ -65,7 +66,6 @@ export function aes256EncryptBlock(rk, block16, out16) {
 
   for (let round = 1; round <= 14; round++) {
     const ro = round * 16;
-    // SubBytes + ShiftRows
     t[0]  = SBOX[s[0]];  t[1]  = SBOX[s[5]];  t[2]  = SBOX[s[10]]; t[3]  = SBOX[s[15]];
     t[4]  = SBOX[s[4]];  t[5]  = SBOX[s[9]];  t[6]  = SBOX[s[14]]; t[7]  = SBOX[s[3]];
     t[8]  = SBOX[s[8]];  t[9]  = SBOX[s[13]]; t[10] = SBOX[s[2]];  t[11] = SBOX[s[7]];
@@ -86,9 +86,6 @@ export function aes256EncryptBlock(rk, block16, out16) {
   }
 }
 
-// POLYVAL (RFC 8452 Section 3):
-// GF(2^128) dot operation: POLYVAL(H, X_1, ..., X_n)
-// Remember: dot(a, b) = mul(a, b * x^-128) in GF(2^128) modulo x^128 + x^127 + x^126 + x^121 + 1.
 function bytesToBigIntLE(b16) {
   let v = 0n;
   for (let i = 15; i >= 0; i--) {
@@ -107,13 +104,10 @@ function bigIntToBytesLE(v, out16) {
 const POLY_MOD = (1n << 128n) | (1n << 127n) | (1n << 126n) | (1n << 121n) | 1n;
 const MASK_128 = (1n << 128n) - 1n;
 
-// Compute H * x^-128 mod (x^128 + x^127 + x^126 + x^121 + 1)
 function polyvalMulXInv128(h) {
   let v = h;
   for (let i = 0; i < 128; i++) {
-    if (v & 1n) {
-      v ^= POLY_MOD;
-    }
+    if (v & 1n) v ^= POLY_MOD;
     v >>= 1n;
   }
   return v;
@@ -166,11 +160,8 @@ function deriveGcmSivKeys(masterRk, nonce12) {
   for (let i = 0; i < 6; i++) {
     inBlk[0] = i; inBlk[1] = 0; inBlk[2] = 0; inBlk[3] = 0;
     aes256EncryptBlock(masterRk, inBlk, outBlk);
-    if (i < 2) {
-      authKey.set(outBlk.subarray(0, 8), i * 8);
-    } else {
-      encKey.set(outBlk.subarray(0, 8), (i - 2) * 8);
-    }
+    if (i < 2) authKey.set(outBlk.subarray(0, 8), i * 8);
+    else encKey.set(outBlk.subarray(0, 8), (i - 2) * 8);
   }
   return { authKey, encRk: aes256ExpandKey(encKey) };
 }
@@ -188,9 +179,7 @@ function aesCtr(encRk, tag16, input) {
     c32 = (c32 + 1) >>> 0;
     aes256EncryptBlock(encRk, ctr, ks);
     const rem = Math.min(16, input.length - off);
-    for (let j = 0; j < rem; j++) {
-      out[off + j] = input[off + j] ^ ks[j];
-    }
+    for (let j = 0; j < rem; j++) out[off + j] = input[off + j] ^ ks[j];
   }
   return out;
 }
@@ -225,7 +214,7 @@ export function gcmSivDecrypt(masterRk, nonce12, aad, ciphertextWithTag) {
   aes256EncryptBlock(encRk, s, expectedTag);
   let diff = 0;
   for (let i = 0; i < 16; i++) diff |= tag[i] ^ expectedTag[i];
-  if (diff !== 0) throw new Error("chiave errata o dati alterati");
+  if (diff !== 0) throw new Error("wrong key or tampered data");
   return pt;
 }
 
@@ -235,19 +224,33 @@ const DET_NONCE = new Uint8Array(12);
 
 export function hexEncode(bytes) {
   let s = "";
-  for (let i = 0; i < bytes.length; i++) {
-    s += bytes[i].toString(16).padStart(2, "0");
-  }
+  for (let i = 0; i < bytes.length; i++) s += bytes[i].toString(16).padStart(2, "0");
   return s;
 }
 
 export function hexDecode(hex) {
-  if (hex.length % 2 !== 0) throw new Error("non esadecimale");
+  if (hex.length % 2 !== 0) throw new Error("invalid hex");
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) {
     const v = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
-    if (Number.isNaN(v)) throw new Error("non esadecimale");
+    if (Number.isNaN(v)) throw new Error("invalid hex");
     out[i] = v;
+  }
+  return out;
+}
+
+function encodeAad(parts) {
+  const bufs = parts.map((p) => (typeof p === "string" ? te.encode(p) : p));
+  let total = 0;
+  for (const b of bufs) total += 4 + b.length;
+  const out = new Uint8Array(total);
+  const dv = new DataView(out.buffer);
+  let off = 0;
+  for (const b of bufs) {
+    dv.setUint32(off, b.length, false);
+    off += 4;
+    out.set(b, off);
+    off += b.length;
   }
   return out;
 }
@@ -257,52 +260,46 @@ function splitChars(text, prefLen) {
   return [chars.slice(0, prefLen).join(""), chars.slice(prefLen).join("")];
 }
 
-function aadPrefix(field) {
-  return te.encode(`v2|prefix|${field}`);
+// HKDF-SHA256 Expand (1 block = 32 bytes: HMAC-SHA256(PRK, info || 0x01)) via SubtleCrypto
+async function hmacSha256(keyBytes, dataBytes) {
+  const ck = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", ck, dataBytes));
 }
 
-function aadSuffix(field, prefixCt) {
-  const head = te.encode(`v2|suffix|${field}|`);
-  const out = new Uint8Array(head.length + prefixCt.length);
-  out.set(head, 0);
-  out.set(prefixCt, head.length);
-  return out;
+export async function hkdfExpand32(prk32, infoStr) {
+  const info = te.encode(infoStr);
+  const input = new Uint8Array(info.length + 1);
+  input.set(info, 0);
+  input[info.length] = 0x01;
+  return hmacSha256(prk32, input);
 }
 
-// Search normalisation, identical to `normalize_search_core` in Rust (CirrusSearch rule with NFKD):
-// NFKD, upper case, lower case, remove combining marks, NFC, then _ - ' ’ ʼ and all white space
-// (Unicode White_Space, as Rust's char::is_whitespace) are removed.
+// Search normalisation, identical to `normalize_search_core` in Rust
 export function normalizeSearchJS(text) {
   return text.normalize("NFKD").toUpperCase().toLowerCase()
     .replace(/\p{M}/gu, "").normalize("NFC")
     .replace(/[_\-'’ʼ]|\p{White_Space}/gu, "");
 }
 
-// Search label (bucket), identical to `search_tag_core` in Rust. HMAC-SHA256 comes from Web Crypto
-// (browsers and Node.js), so the function is asynchronous.
+// Search label (v3): HKDF-Expand(DEK, "client-encdec v3 tag") + canonical AAD input
 export async function searchTagJS(keyHex, term, prefLen, field, bits) {
-  if (!Number.isInteger(bits) || bits < 1 || bits > 32) throw new Error("bits fuori limite (1..=32)");
+  if (!Number.isInteger(bits) || bits < 1 || bits > 32) throw new Error("bits out of bounds (1..=32)");
   const key = hexDecode(keyHex);
-  if (key.length !== 32) throw new Error("la chiave deve essere di 32 byte");
-  const hmac = async (k, data) => {
-    const ck = await crypto.subtle.importKey("raw", k, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    return new Uint8Array(await crypto.subtle.sign("HMAC", ck, data));
-  };
-  const kTag = await hmac(key, te.encode("client-encdec tag v1"));
+  if (key.length !== 32) throw new Error("DEK must be 32 bytes");
+  const kTag = await hkdfExpand32(key, "client-encdec v3 tag");
   const prefix = Array.from(normalizeSearchJS(term)).slice(0, prefLen).join("");
-  const msg = te.encode(`${field}\u0000${prefix}`);
-  const out = await hmac(kTag, msg);
+  const msg = encodeAad(["v3", "tag", field, prefix]);
+  const out = await hmacSha256(kTag, msg);
   const v = (((out[0] << 24) | (out[1] << 16) | (out[2] << 8) | out[3]) >>> 0) >>> (32 - bits);
   return v.toString(16).padStart(Math.ceil(bits / 4), "0");
 }
 
-// Suffix padding (ISO/IEC 7816-4), identical to the Rust implementation.
 export const DEFAULT_PAD_BLOCK = 32;
 const MAX_PAD_BLOCK = 4096;
 
 function pad(bytes, block) {
   const target = Math.ceil((bytes.length + 1) / block) * block;
-  const out = new Uint8Array(target); // zero-filled
+  const out = new Uint8Array(target);
   out.set(bytes, 0);
   out[bytes.length] = 0x80;
   return out;
@@ -311,39 +308,60 @@ function pad(bytes, block) {
 function unpad(bytes) {
   let n = bytes.length;
   while (n > 0 && bytes[n - 1] === 0) n--;
-  if (n === 0 || bytes[n - 1] !== 0x80) throw new Error("padding non valido");
+  if (n === 0 || bytes[n - 1] !== 0x80) throw new Error("invalid padding");
   return bytes.subarray(0, n - 1);
 }
 
-export function encryptTextJS(keyHex, text, prefLen, field, padBlock = DEFAULT_PAD_BLOCK) {
-  if (!Number.isInteger(padBlock) || padBlock < 1 || padBlock > MAX_PAD_BLOCK) {
-    throw new Error("pad_block fuori limite (1..4096)");
-  }
+export async function deriveSubkeysJS(keyHex) {
   const key = hexDecode(keyHex);
-  if (key.length !== 32) throw new Error("la chiave deve essere di 32 byte");
-  const rk = aes256ExpandKey(key);
-  const [p, s] = splitChars(text, prefLen);
-  const pct = gcmSivEncrypt(rk, DET_NONCE, aadPrefix(field), te.encode(p));
-  const nonce = new Uint8Array(12);
-  globalThis.crypto.getRandomValues(nonce);
-  const sct = gcmSivEncrypt(rk, nonce, aadSuffix(field, pct), pad(te.encode(s), padBlock));
-  return `v2.${hexEncode(pct)}.${hexEncode(nonce)}.${hexEncode(sct)}`;
+  if (key.length !== 32) throw new Error("DEK must be 32 bytes");
+  const [kPref, kSuff] = await Promise.all([
+    hkdfExpand32(key, "client-encdec v3 prefix"),
+    hkdfExpand32(key, "client-encdec v3 suffix"),
+  ]);
+  return { rkPref: aes256ExpandKey(kPref), rkSuff: aes256ExpandKey(kSuff) };
 }
 
-export function decryptTextJS(keyHex, ct, field) {
-  // Values written by v2.0.0 use "|" as separator and have an unpadded suffix.
-  const legacy = ct.includes("|");
-  const parts = ct.split(legacy ? "|" : ".");
-  if (parts.length !== 4 || parts[0] !== "v2") throw new Error("formato del cifrato non riconosciuto");
-  const pct = hexDecode(parts[1]);
+export async function encryptTextJS(keyHex, text, prefLen, field, recordId = "", padBlock = DEFAULT_PAD_BLOCK) {
+  if (!Number.isInteger(padBlock) || padBlock < 1 || padBlock > MAX_PAD_BLOCK) {
+    throw new Error("pad_block out of bounds (1..=4096)");
+  }
+  const { rkPref, rkSuff } = await deriveSubkeysJS(keyHex);
+  return encryptTextWithExpandedJS(rkPref, rkSuff, text, prefLen, field, recordId, padBlock);
+}
+
+export function encryptTextWithExpandedJS(rkPref, rkSuff, text, prefLen, field, recordId = "", padBlock = DEFAULT_PAD_BLOCK) {
+  let pct = new Uint8Array(0);
+  let suffixPlain = text;
+  if (prefLen > 0) {
+    const [p, s] = splitChars(text, prefLen);
+    pct = gcmSivEncrypt(rkPref, DET_NONCE, encodeAad(["v3", "prefix", field]), te.encode(p));
+    suffixPlain = s;
+  }
+  const nonce = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(nonce);
+  const sct = gcmSivEncrypt(
+    rkSuff,
+    nonce,
+    encodeAad(["v3", "suffix", field, recordId, pct]),
+    pad(te.encode(suffixPlain), padBlock)
+  );
+  return `v3.${hexEncode(pct)}.${hexEncode(nonce)}.${hexEncode(sct)}`;
+}
+
+export async function decryptTextJS(keyHex, ct, field, recordId = "") {
+  const { rkPref, rkSuff } = await deriveSubkeysJS(keyHex);
+  return decryptTextWithExpandedJS(rkPref, rkSuff, ct, field, recordId);
+}
+
+export function decryptTextWithExpandedJS(rkPref, rkSuff, ct, field, recordId = "") {
+  const parts = ct.split(".");
+  if (parts.length !== 4 || parts[0] !== "v3") throw new Error("unrecognized ciphertext format");
+  const pct = parts[1].length ? hexDecode(parts[1]) : new Uint8Array(0);
   const nonce = hexDecode(parts[2]);
   const sct = hexDecode(parts[3]);
-  if (nonce.length !== 12) throw new Error("nonce di lunghezza errata");
-  const key = hexDecode(keyHex);
-  if (key.length !== 32) throw new Error("la chiave deve essere di 32 byte");
-  const rk = aes256ExpandKey(key);
-  const p = gcmSivDecrypt(rk, DET_NONCE, aadPrefix(field), pct);
-  let s = gcmSivDecrypt(rk, nonce, aadSuffix(field, pct), sct);
-  if (!legacy) s = unpad(s);
-  return td.decode(p) + td.decode(s);
+  if (nonce.length !== 12) throw new Error("invalid nonce length");
+  const p = pct.length ? td.decode(gcmSivDecrypt(rkPref, DET_NONCE, encodeAad(["v3", "prefix", field]), pct)) : "";
+  const s = td.decode(unpad(gcmSivDecrypt(rkSuff, nonce, encodeAad(["v3", "suffix", field, recordId, pct]), sct)));
+  return p + s;
 }

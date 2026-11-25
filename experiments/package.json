@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@noble/ciphers": "^1.3.0"
+  }
+}

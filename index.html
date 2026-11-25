@@ -16,17 +16,23 @@
     header a:hover { text-decoration: underline; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
     .card h2 { margin: 0 0 10px 0; font-size: 1.05rem; color: var(--accent); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
     label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; color: #374151; }
-    input[type="text"] { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.92rem; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem; word-break: break-all; background: #f3f4f6; padding: 6px 8px; border-radius: 6px; margin-top: 6px; }
-    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; }
+    input[type="text"], select { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.92rem; background: #fff; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem; word-break: break-all; background: #f3f4f6; padding: 8px 10px; border-radius: 6px; margin-top: 8px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; }
     .ok { background: #e8f5e9; color: #1b5e20; }
     .warn { background: #ffebee; color: #b71c1c; }
-    button { background: #1565c0; color: #fff; border: none; border-radius: 6px; padding: 8px 14px; font-size: 0.88rem; cursor: pointer; font-weight: 600; margin-top: 10px; }
+    .info { background: #e3f2fd; color: #0d47a1; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    button { background: #1565c0; color: #fff; border: none; border-radius: 6px; padding: 8px 14px; font-size: 0.88rem; cursor: pointer; font-weight: 600; }
+    button.secondary { background: #455a64; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
     pre { background: #111827; color: #e5e7eb; padding: 10px 12px; border-radius: 8px; overflow-x: auto; font-size: 0.78rem; margin-top: 10px; }
     ul { margin: 6px 0 0 18px; padding: 0; font-size: 0.9rem; }
     li { margin-bottom: 4px; }
+    .hint { font-size: 0.84rem; color: var(--muted); }
+    hr { border: none; border-top: 1px solid #e5e7eb; margin: 14px 0; }
   </style>
 </head>
 
@@ -37,13 +43,36 @@
       <a href="./benchmark.html">Open 30-run Browser Benchmark &amp; Fig. 2 Plots &rarr;</a>
     </header>
 
-    <!-- Dynamic non-mutating form: visible inputs stay readable plaintext; companion ciphertext & tags update live via Web Worker -->
+    <!-- 1. Session Unlock / Lock -->
     <div class="card">
-      <h2>1. Live Dynamic Encryption &amp; Bucketed Search (Web Worker Isolated DEK)</h2>
-      <p style="font-size:0.86rem; color:#4b5563; margin-top:0;">
-        Visible inputs remain plaintext (preventing hex flash and silent double-encryption on validation errors or back-navigation),
-        while ciphertext and 6-bit search labels update dynamically in the Web Worker as you type or leave a field.
+      <h2>1. Session Unlock / Lock (Argon2id + X25519 Slot in Web Worker)</h2>
+      <p class="hint" style="margin-top:0;">
+        Enter the encryption passphrase (distinct from web login) to unwrap the user's X25519 private slot and load the symmetric DEK into the Web Worker.
+        Try altering the passphrase or clicking <b>Lock Session</b> to verify rejection.
       </p>
+      <div class="grid">
+        <div>
+          <label for="userSelect">User (simulated server provides per-user pepper &amp; slots)</label>
+          <select id="userSelect">
+            <option value="alice" selected>alice</option>
+            <option value="bob">bob</option>
+          </select>
+        </div>
+        <div>
+          <label for="passphraseInput">User Encryption Passphrase (pre-filled for demo)</label>
+          <input id="passphraseInput" type="text" value="alice-passphrase" autocomplete="off">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="unlockBtn" type="button">Unlock Session (Argon2id in Worker)</button>
+        <button id="lockBtn" type="button" class="secondary">Lock Session (Clear DEK)</button>
+        <span id="sessionStatus" class="badge info">Initializing...</span>
+      </div>
+    </div>
+
+    <!-- 2. Dynamic Non-Mutating Form, Bucket Search & Explicit Decrypt -->
+    <div class="card">
+      <h2>2. Live Dynamic Encryption, Bucketed Search (Mode 2) &amp; Explicit Decryption</h2>
       <form id="demoForm">
         <div class="grid">
           <div>
@@ -60,11 +89,11 @@
           </div>
         </div>
 
-        <div id="livePreview" class="mono">Initializing Web Worker...</div>
+        <div id="livePreview" class="mono">Unlock session to encrypt fields...</div>
 
         <div class="grid" style="margin-top:12px;">
           <div>
-            <label for="searchQuery">Live Bucketed Search on First Name (case- &amp; accent-insensitive)</label>
+            <label for="searchQuery">Bucketed Search on First Name (Mode 2, <code>prefLen = 3</code>)</label>
             <input id="searchQuery" value="mar" type="text">
           </div>
           <div style="display:flex; align-items:flex-end;">
@@ -72,15 +101,34 @@
           </div>
         </div>
 
-        <button type="submit">Build Encrypted Form Payload (non-mutating submit)</button>
+        <div class="btn-row">
+          <button type="submit">Build Encrypted Form Payload (non-mutating submit)</button>
+        </div>
       </form>
       <pre id="submitOutput" style="display:none;"></pre>
+
+      <hr>
+      <h3 style="margin:0 0 8px 0; font-size:0.95rem; color:#1a237e;">Explicit Decryption &amp; Row-Swapping Check</h3>
+      <div class="grid">
+        <div style="grid-column: span 2;">
+          <label for="decCiphertext">Ciphertext (auto-filled from First Name; try tampering a character)</label>
+          <input id="decCiphertext" type="text" value="">
+        </div>
+        <div>
+          <label for="decRecordId">Record ID for AAD verification (try changing to <code>patient-9999</code>)</label>
+          <input id="decRecordId" type="text" value="patient-1001">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="decryptBtn" type="button" class="secondary">Decrypt in Web Worker</button>
+        <span id="decryptOut" style="font-size:0.88rem;"></span>
+      </div>
     </div>
 
-    <!-- v3 Key Lifecycle -->
+    <!-- 3. v3 Key Lifecycle Verification -->
     <div class="card">
-      <h2>2. v3 Key Lifecycle Verification (Per-User Pepper, X25519 Revocation, 2-of-3 Shamir Escrow)</h2>
-      <div id="lifecycleDemo" style="font-size:0.9rem; color:#4b5563;">Running v3 lifecycle verification in Web Worker...</div>
+      <h2>3. v3 Key Lifecycle Verification (X25519 Revocation &amp; 2-of-3 Shamir Escrow)</h2>
+      <div id="lifecycleDemo" class="hint">Running automated verification...</div>
     </div>
   </div>
 
@@ -113,62 +161,98 @@
       worker.postMessage({ id, op, payload });
     });
 
-    // 1. Setup v3 identities, per-user pepper, X25519 revocation & Shamir escrow
+    // Simulated server-side state (in production, masterSecret stays strictly on the server)
     const masterSecret = generateSecret();
     const dek1 = generateDek();
-    const pAlice = deriveUserPepper(masterSecret, "alice");
-    const pBob = deriveUserPepper(masterSecret, "bob");
+    const demoPassphrases = { alice: "alice-passphrase", bob: "bob-passphrase" };
+    const users = {};
+    for (const [uid, pwd] of Object.entries(demoPassphrases)) {
+      const userPepper = deriveUserPepper(masterSecret, uid);
+      const { publicKey, privateSlot } = JSON.parse(createUserIdentity(pwd, userPepper, uid));
+      const wrappedDek = wrapDekForUser(dek1, publicKey, uid);
+      users[uid] = { userId: uid, userPepper, publicKey, privateSlot, wrappedDek };
+    }
 
-    const aliceId = JSON.parse(createUserIdentity("alice-passphrase", pAlice, "alice"));
-    const bobId = JSON.parse(createUserIdentity("bob-passphrase", pBob, "bob"));
-    const wrapAlice1 = wrapDekForUser(dek1, aliceId.publicKey, "alice");
-    const wrapBob1 = wrapDekForUser(dek1, bobId.publicKey, "bob");
-
-    // Unlock Alice's DEK inside the Web Worker (Argon2id runs off-thread)
-    const t0 = performance.now();
-    await callWorker("unlockUserSlot", {
-      password: "alice-passphrase",
-      userPepper: pAlice,
-      userId: "alice",
-      privateSlot: aliceId.privateSlot,
-      wrappedDek: wrapAlice1,
-    });
-    const kdfMs = (performance.now() - t0).toFixed(0);
-
-    // Revocation: rotate DEK and re-wrap for Bob using ONLY bobId.publicKey (no password!)
+    // Automated lifecycle verification (revocation without Bob's password + Shamir escrow)
     const dek2 = generateDek();
-    const wrapBob2 = wrapDekForUser(dek2, bobId.publicKey, "bob");
-    const unwrappedBob2 = openUserSlot("bob-passphrase", pBob, "bob", bobId.privateSlot, wrapBob2);
+    const wrapBob2 = wrapDekForUser(dek2, users.bob.publicKey, "bob");
+    const unwrappedBob2 = openUserSlot(demoPassphrases.bob, users.bob.userPepper, "bob", users.bob.privateSlot, wrapBob2);
 
-    // 2-of-3 Shamir escrow recovery
     const escrow = JSON.parse(generateEscrowKeypair());
     const escrowWrap = wrapDekForUser(dek2, escrow.publicKey, "escrow");
     const shares = splitSecret(escrow.secretKey, 2, 3);
     const recoveredDek = openEscrowWrap(combineShares([shares[0], shares[2]]), "escrow", escrowWrap);
 
-    // Cross-patient row-swapping test via Worker
-    const ctA = await callWorker("encryptField", { text: "Rossi", prefLen: 0, field: "surname", recordId: "patient-A" });
-    let swapRejected = false;
-    try {
-      await callWorker("decryptField", { ct: ctA, field: "surname", recordId: "patient-B" });
-    } catch {
-      swapRejected = true;
-    }
-
     document.getElementById("lifecycleDemo").innerHTML = `
       <ul>
-        <li><b>Argon2id slot open in Web Worker (64 MiB, t=10, p=4, zeroized):</b> ${kdfMs} ms <span class="badge ok">off-thread</span></li>
-        <li><b>Per-user server pepper &amp; X25519 envelope unlock:</b> <span class="badge ok">verified</span></li>
-        <li><b>Admin DEK rotation &amp; Bob re-wrap without Bob's password:</b> <span class="badge ${unwrappedBob2 === dek2 ? "ok" : "warn"}">${unwrappedBob2 === dek2}</span></li>
+        <li><b>Per-user server pepper isolation (Alice vs. Bob):</b> <span class="badge ok">${users.alice.userPepper !== users.bob.userPepper}</span></li>
+        <li><b>Admin DEK rotation &amp; Bob re-wrap using only Bob's public key (no password):</b> <span class="badge ${unwrappedBob2 === dek2 ? "ok" : "warn"}">${unwrappedBob2 === dek2}</span></li>
         <li><b>2-of-3 Shamir Escrow Recovery:</b> <span class="badge ${recoveredDek === dek2 ? "ok" : "warn"}">${recoveredDek === dek2}</span></li>
-        <li><b>Cross-patient row-swapping rejected by recordId AAD:</b> <span class="badge ${swapRejected ? "ok" : "warn"}">${swapRejected}</span></li>
       </ul>
     `;
 
-    // 2. Live dynamic encryption / decryption & bucket search preview (runs on input & blur)
+    // Session unlock / lock handlers
+    const userSelect = document.getElementById("userSelect");
+    const passphraseInput = document.getElementById("passphraseInput");
+    const unlockBtn = document.getElementById("unlockBtn");
+    const lockBtn = document.getElementById("lockBtn");
+    const sessionStatus = document.getElementById("sessionStatus");
+    let unlockedUser = null;
     let latestState = { recordId: "", fields: {}, tags: {} };
 
+    userSelect.addEventListener("change", () => {
+      passphraseInput.value = demoPassphrases[userSelect.value];
+    });
+
+    async function unlockSession() {
+      const uid = userSelect.value;
+      const pwd = passphraseInput.value;
+      const u = users[uid];
+      unlockBtn.disabled = true;
+      sessionStatus.className = "badge info";
+      sessionStatus.textContent = `Running Argon2id in Web Worker for ${uid}...`;
+      const t0 = performance.now();
+      try {
+        await callWorker("unlockUserSlot", {
+          password: pwd,
+          userPepper: u.userPepper,
+          userId: uid,
+          privateSlot: u.privateSlot,
+          wrappedDek: u.wrappedDek,
+        });
+        const ms = (performance.now() - t0).toFixed(0);
+        unlockedUser = uid;
+        sessionStatus.className = "badge ok";
+        sessionStatus.textContent = `Unlocked as ${uid} (${ms} ms, DEK in Worker)`;
+        await refreshLive();
+      } catch (err) {
+        unlockedUser = null;
+        await callWorker("lock", {});
+        sessionStatus.className = "badge warn";
+        sessionStatus.textContent = `Unlock failed: ${err.message}`;
+        document.getElementById("livePreview").textContent = "Session locked (unlock with a valid passphrase to encrypt/decrypt).";
+        document.getElementById("searchPreview").textContent = "";
+      } finally {
+        unlockBtn.disabled = false;
+      }
+    }
+
+    async function lockSession() {
+      await callWorker("lock", {});
+      unlockedUser = null;
+      sessionStatus.className = "badge warn";
+      sessionStatus.textContent = "Locked (DEK cleared from Worker)";
+      document.getElementById("livePreview").textContent = "Session locked: DEK wiped from Web Worker memory.";
+      document.getElementById("searchPreview").textContent = "";
+      document.getElementById("decryptOut").innerHTML = "";
+    }
+
+    unlockBtn.addEventListener("click", unlockSession);
+    lockBtn.addEventListener("click", lockSession);
+
+    // Live dynamic encryption & Mode 2 bucket search preview (triggers on input)
     async function refreshLive() {
+      if (!unlockedUser) return;
       const recId = document.getElementById("recordId").value.trim();
       const fn = document.getElementById("firstname").value;
       const sn = document.getElementById("surname").value;
@@ -195,32 +279,55 @@
       };
 
       document.getElementById("livePreview").innerHTML =
-        `<b>firstname</b> (tag6=<code>${fnTag}</code>, round-trip=<code>${fnDec}</code>):<br>${fnCt}<br>` +
-        `<b>surname</b> (tag6=<code>${snTag}</code>, round-trip=<code>${snDec}</code>):<br>${snCt}`;
+        `<b>firstname</b> (tag6=<code>${fnTag}</code>, decrypted=<code>${fnDec}</code>):<br>${fnCt}<br>` +
+        `<b>surname</b> (tag6=<code>${snTag}</code>, decrypted=<code>${snDec}</code>):<br>${snCt}`;
 
-      const bucketMatch = fnTag === qTag;
-      const exactMatch = normQ.length > 0 && normFn.startsWith(normQ);
-      document.getElementById("searchPreview").innerHTML =
-        `Query tag6=<code>${qTag}</code> &rarr; ` +
-        `Bucket match: <span class="badge ${bucketMatch ? "ok" : "warn"}">${bucketMatch}</span> &nbsp;` +
-        `Client filter: <span class="badge ${exactMatch ? "ok" : "warn"}">${exactMatch}</span>`;
+      document.getElementById("decCiphertext").value = fnCt;
+      document.getElementById("decRecordId").value = recId;
+
+      if (normQ.length < 3) {
+        document.getElementById("searchPreview").innerHTML =
+          `<span class="badge info">Enter at least 3 characters for prefLen=3 bucket search</span>`;
+      } else {
+        const bucketMatch = fnTag === qTag;
+        const exactMatch = normFn.startsWith(normQ);
+        document.getElementById("searchPreview").innerHTML =
+          `Query tag6=<code>${qTag}</code> &rarr; ` +
+          `Bucket match: <span class="badge ${bucketMatch ? "ok" : "warn"}">${bucketMatch}</span> &nbsp;` +
+          `Client filter: <span class="badge ${exactMatch ? "ok" : "warn"}">${exactMatch}</span>`;
+      }
     }
 
     for (const id of ["recordId", "firstname", "surname", "searchQuery"]) {
-      const el = document.getElementById(id);
-      el.addEventListener("input", refreshLive);
-      el.addEventListener("blur", refreshLive);
+      document.getElementById(id).addEventListener("input", refreshLive);
     }
 
     document.getElementById("demoForm").addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      if (!unlockedUser) {
+        alert("Unlock the session first.");
+        return;
+      }
       await refreshLive();
       const out = document.getElementById("submitOutput");
       out.style.display = "block";
       out.textContent = JSON.stringify(latestState, null, 2);
     });
 
-    await refreshLive();
+    document.getElementById("decryptBtn").addEventListener("click", async () => {
+      const ct = document.getElementById("decCiphertext").value.trim();
+      const recId = document.getElementById("decRecordId").value.trim();
+      const out = document.getElementById("decryptOut");
+      try {
+        const plain = await callWorker("decryptField", { ct, field: "firstname", recordId: recId });
+        out.innerHTML = `<span class="badge ok">Decrypted OK:</span> <code>${plain}</code>`;
+      } catch (err) {
+        out.innerHTML = `<span class="badge warn">Rejected:</span> ${err.message}`;
+      }
+    });
+
+    // Auto-unlock on load with pre-filled Alice passphrase
+    await unlockSession();
   </script>
 </body>
 

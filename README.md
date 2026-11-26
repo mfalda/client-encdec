@@ -43,7 +43,7 @@ node tests/normalize.mjs
 node tests/search_tag.mjs
 node init_db.mjs
 
-# Reproducible crypto benchmarks (Node.js: Web Crypto vs WASM vs @noble/ciphers vs Pure JS)
+# Reproducible crypto benchmarks (Node.js: WASM vs @noble/ciphers vs Pure JS, all AES-256-GCM-SIV)
 node experiments/bench_crypto.mjs
 
 # Live browser demo & 30-run browser benchmark (serve locally via python3 -m http.server 8000):

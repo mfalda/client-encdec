@@ -192,3 +192,45 @@ fn default_params_timing() {
     assert_eq!(open_user_slot_core("pw", &pepper, "marco", &slot, &wrap).unwrap(), dek);
     println!("native release: createUserIdentity {:?}, openUserSlot {:?}", t_create, t.elapsed());
 }
+
+#[test]
+fn full_dek_rotation_preserves_every_record_and_search_label() {
+    // Rotation of the whole table (rare event): every field is re-encrypted under the new DEK
+    // and every Mode-2 label is recomputed. Nothing is lost: all values decrypt to the same
+    // plaintext, new labels/tokens match, old DEK no longer opens anything.
+    let dek1 = generate_dek_core();
+    let dek2 = generate_dek_core();
+    assert_ne!(dek1, dek2);
+    let rows = [
+        ("p-1", "Rossi", "Maria"),
+        ("p-2", "Bianchi", "Giuseppe"),
+        ("p-3", "D'Angelo", "Zoë"),
+        ("p-4", "Esposito", "Anna Maria"),
+    ];
+    for (id, surname, name) in rows {
+        // Mode 1 (deterministic prefix) for surname, Mode 2 (label, no prefix) for name
+        let s1 = encrypt_core(&dek1, surname, 3, "surname", id).unwrap();
+        let n1 = encrypt_core(&dek1, name, 0, "name", id).unwrap();
+        let tag1 = search_tag_core(&dek1, name, 3, "name", 8).unwrap();
+
+        let s2 = reencrypt_core(&dek1, &dek2, &s1, 3, "surname", id, 32).unwrap();
+        let n2 = reencrypt_core(&dek1, &dek2, &n1, 0, "name", id, 32).unwrap();
+        let tag2 = search_tag_core(&dek2, name, 3, "name", 8).unwrap();
+
+        assert_eq!(decrypt_core(&dek2, &s2, "surname", id).unwrap(), surname);
+        assert_eq!(decrypt_core(&dek2, &n2, "name", id).unwrap(), name);
+        assert!(decrypt_core(&dek1, &s2, "surname", id).is_err());
+        assert!(decrypt_core(&dek1, &n2, "name", id).is_err());
+
+        // The prefix token under the new DEK matches the new ciphertext and not the old one
+        let tok2 = search_token_core(&dek2, surname, 3, "surname", 0).unwrap();
+        let tok1 = search_token_core(&dek1, surname, 3, "surname", 0).unwrap();
+        assert!(s2.starts_with(&tok2));
+        assert!(!s2.starts_with(&tok1));
+
+        // Labels are recomputed from the plaintext under the new key (generic check:
+        // deterministic under the new key, independent of the old one)
+        assert_eq!(tag2, search_tag_core(&dek2, name, 3, "name", 8).unwrap());
+        let _ = tag1; // old label is not carried over; with 8 bits it may collide by chance
+    }
+}

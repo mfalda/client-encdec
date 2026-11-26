@@ -322,7 +322,13 @@ export async function deriveSubkeysJS(keyHex) {
   return { rkPref: aes256ExpandKey(kPref), rkSuff: aes256ExpandKey(kSuff) };
 }
 
-export async function encryptTextJS(keyHex, text, prefLen, field, recordId = "", padBlock = DEFAULT_PAD_BLOCK) {
+function requireRecordId(recordId) {
+  if (typeof recordId !== "string" || recordId.length === 0) {
+    throw new Error("record_id must not be empty: it binds each ciphertext to its row");
+  }
+}
+
+export async function encryptTextJS(keyHex, text, prefLen, field, recordId, padBlock = DEFAULT_PAD_BLOCK) {
   if (!Number.isInteger(padBlock) || padBlock < 1 || padBlock > MAX_PAD_BLOCK) {
     throw new Error("pad_block out of bounds (1..=4096)");
   }
@@ -330,7 +336,8 @@ export async function encryptTextJS(keyHex, text, prefLen, field, recordId = "",
   return encryptTextWithExpandedJS(rkPref, rkSuff, text, prefLen, field, recordId, padBlock);
 }
 
-export function encryptTextWithExpandedJS(rkPref, rkSuff, text, prefLen, field, recordId = "", padBlock = DEFAULT_PAD_BLOCK) {
+export function encryptTextWithExpandedJS(rkPref, rkSuff, text, prefLen, field, recordId, padBlock = DEFAULT_PAD_BLOCK) {
+  requireRecordId(recordId);
   let pct = new Uint8Array(0);
   let suffixPlain = text;
   if (prefLen > 0) {
@@ -349,12 +356,13 @@ export function encryptTextWithExpandedJS(rkPref, rkSuff, text, prefLen, field, 
   return `v3.${hexEncode(pct)}.${hexEncode(nonce)}.${hexEncode(sct)}`;
 }
 
-export async function decryptTextJS(keyHex, ct, field, recordId = "") {
+export async function decryptTextJS(keyHex, ct, field, recordId) {
   const { rkPref, rkSuff } = await deriveSubkeysJS(keyHex);
   return decryptTextWithExpandedJS(rkPref, rkSuff, ct, field, recordId);
 }
 
-export function decryptTextWithExpandedJS(rkPref, rkSuff, ct, field, recordId = "") {
+export function decryptTextWithExpandedJS(rkPref, rkSuff, ct, field, recordId) {
+  requireRecordId(recordId);
   const parts = ct.split(".");
   if (parts.length !== 4 || parts[0] !== "v3") throw new Error("unrecognized ciphertext format");
   const pct = parts[1].length ? hexDecode(parts[1]) : new Uint8Array(0);

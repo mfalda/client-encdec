@@ -54,19 +54,19 @@ self.onmessage = async (event) => {
         break;
       }
       case "encryptField": {
-        const { text, prefLen = 0, field, recordId = "", padBlock } = payload;
+        const { text, prefLen = 0, field, recordId, padBlock } = payload;
         result = encryptText(requireDek(), text, prefLen, field, recordId, padBlock);
         break;
       }
       case "decryptField": {
-        const { ct, field, recordId = "" } = payload;
+        const { ct, field, recordId } = payload;
         result = decryptText(requireDek(), ct, field, recordId);
         break;
       }
       case "decryptBatch": {
         // Decrypts an array of { ct, field, recordId } off the main thread (e.g. bucket results)
         const dek = requireDek();
-        result = payload.items.map(({ ct, field, recordId = "" }) =>
+        result = payload.items.map(({ ct, field, recordId }) =>
           decryptText(dek, ct, field, recordId)
         );
         break;

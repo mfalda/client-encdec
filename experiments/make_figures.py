@@ -1,7 +1,7 @@
 """Generate publication-grade vector figures for the JISA manuscript:
-  - fig_benchmark.pdf (+ fig_benchmark.png): Two-panel benchmark comparing Web Crypto (AES-256-GCM),
+  - fig_benchmark.pdf (+ fig_benchmark.png): Two-panel benchmark comparing
     WASM v3 (AES-256-GCM-SIV, prefLen=0 and prefLen=3), @noble/ciphers (audited JS),
-    and Reference Pure JS across batch sizes and payload lengths.
+    and Reference Pure JS (all AES-256-GCM-SIV) across batch sizes and payload lengths.
   - fig_architecture.pdf (+ fig_architecture.png): Clean vector diagram of the client-encdec v3.0
     cryptographic architecture (per-user pepper, Argon2id in Web Worker, X25519 envelope slots +
     Shamir escrow, HKDF-SHA256 subkey separation, canonical recordId-bound AAD, 32 B padding, and
@@ -42,7 +42,6 @@ def make_fig1(bench: dict, out_dir: Path) -> None:
     batch = bench["batch_encdec"]
     ns = [50, 100, 150, 200, 250]
     series_spec = [
-        ("webcrypto_gcm_us", "Web Crypto (AES-GCM, HW)", "#2e7d32", "o"),
         ("wasm_pref0_us", "WASM v3 (GCM-SIV, prefLen=0)", "#1565c0", "s"),
         ("wasm_pref3_us", "WASM v3 (GCM-SIV, prefLen=3)", "#0288d1", "^"),
         ("noble_gcmsiv_us", "@noble/ciphers (JS GCM-SIV)", "#ef6c00", "D"),
@@ -87,7 +86,6 @@ def make_fig1(bench: dict, out_dir: Path) -> None:
     sizes = [16, 256, 4096]
     size_labels = ["16 B\n(name)", "256 B\n(address)", "4096 B\n(clinical note)"]
     p_series = [
-        ("webcrypto_gcm_us", "Web Crypto (AES-GCM)", "#2e7d32"),
         ("wasm_pref0_us", "WASM v3 (GCM-SIV)", "#1565c0"),
         ("noble_gcmsiv_us", "@noble/ciphers (JS)", "#ef6c00"),
     ]
@@ -120,7 +118,7 @@ def make_fig1(bench: dict, out_dir: Path) -> None:
     ax2.set_xticklabels(size_labels)
     ax2.set_xlabel("Plaintext payload size")
     ax2.set_ylabel("Median time per operation ($\\mu$s, log scale)")
-    ax2.set_title("(b) Payload scaling (HW AES-NI vs. fixsliced WASM)")
+    ax2.set_title("(b) Payload scaling")
     ax2.set_yticks([5, 10, 20, 50, 100, 200, 500, 1000, 2000])
     ax2.get_yaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
     ax2.set_ylim(top=ax2.get_ylim()[1] * 1.55)

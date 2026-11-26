@@ -1,6 +1,6 @@
 # client-encdec v3.0
 
-Client-side searchable field-level encryption in WebAssembly (Rust) for web applications and legacy clinical SQL / Semantic MediaWiki databases.
+Browser-side searchable field-level encryption in WebAssembly (Rust) for web applications and existing clinical SQL / Semantic MediaWiki databases.
 
 ## What's New in v3.0
 

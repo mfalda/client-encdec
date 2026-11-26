@@ -3,7 +3,7 @@ name = "client-encdec"
 version = "3.0.0"
 authors = ["M. Falda <marco.falda@unipd.it>", "A. Grassi <angela.grassi@iov.veneto.it>"]
 edition = "2021"
-description = "A WebAssembly library for client-side searchable field-level encryption in web browsers."
+description = "A WebAssembly library for browser-side searchable field-level encryption."
 repository = "https://github.com/mfalda/client-encdec"
 license = "Apache-2.0"
 

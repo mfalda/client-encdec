@@ -1,0 +1,55 @@
+{
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0",
+    "hardwareConcurrency": 20,
+    "crossOriginIsolated": false,
+    "timestamp": "2026-11-26T10:23:27.921Z"
+  },
+  "reps": 30,
+  "batch_encdec": {
+    "50": {
+      "wasm_pref0_us": {"median": 50, "q25": 48.125, "q75": 55, "runs": 30},
+      "wasm_pref3_us": {"median": 88.75, "q25": 85.625, "q75": 94.375, "runs": 30},
+      "pure_js_gcmsiv_us": {"median": 1000, "q25": 960, "q75": 1040, "runs": 30}
+    },
+    "100": {
+      "wasm_pref0_us": {"median": 46.25, "q25": 30.625, "q75": 50, "runs": 30},
+      "wasm_pref3_us": {"median": 81.25, "q25": 55, "q75": 86.875, "runs": 30},
+      "pure_js_gcmsiv_us": {"median": 900, "q25": 550, "q75": 980, "runs": 30}
+    },
+    "150": {
+      "wasm_pref0_us": {"median": 48.888888888888886, "q25": 46.666666666666664, "q75": 51.111111111111114, "runs": 30},
+      "wasm_pref3_us": {"median": 86.66666666666667, "q25": 84.44444444444444, "q75": 88.33333333333333, "runs": 30},
+      "pure_js_gcmsiv_us": {"median": 960, "q25": 920, "q75": 980, "runs": 30}
+    },
+    "200": {
+      "wasm_pref0_us": {"median": 28.75, "q25": 27.5, "q75": 30, "runs": 30},
+      "wasm_pref3_us": {"median": 50, "q25": 47.5, "q75": 50, "runs": 30},
+      "pure_js_gcmsiv_us": {"median": 490, "q25": 480, "q75": 500, "runs": 30}
+    },
+    "250": {
+      "wasm_pref0_us": {"median": 38, "q25": 28, "q75": 48, "runs": 30},
+      "wasm_pref3_us": {"median": 67, "q25": 48.5, "q75": 84, "runs": 30},
+      "pure_js_gcmsiv_us": {"median": 760, "q25": 500, "q75": 920, "runs": 30}
+    }
+  },
+  "payload_scaling": {
+    "16": {"wasm_pref0_us": {"median": 48, "q25": 48, "q75": 52, "runs": 30}},
+    "256": {"wasm_pref0_us": {"median": 92, "q25": 88, "q75": 100, "runs": 30}},
+    "4096": {"wasm_pref0_us": {"median": 708.3333333333333, "q25": 683.3333333333334, "q75": 745.8333333333334, "runs": 30}}
+  },
+  "bucket_dom_workloads": {
+    "555": {"wasm_decrypt_dom_ms": {"median": 17, "q25": 17, "q75": 18, "runs": 15}},
+    "1567": {"wasm_decrypt_dom_ms": {"median": 51, "q25": 48.5, "q75": 67, "runs": 15}}
+  },
+  "local_index_20k": {
+    "initial_sync_decrypt_ms": {"median": 1881, "q25": 1281.5, "q75": 2904.5, "runs": 3},
+    "blob_reload_ms": {"median": 170, "q25": 158, "q75": 429.5, "runs": 3},
+    "local_query_us": {"median": 80, "q25": 77.5, "q75": 145, "runs": 3}
+  },
+  "kdf_and_revocation": {
+    "worker_argon2id_open_ms": {"median": 883, "q25": 856, "q75": 972.5, "runs": 3},
+    "main_thread_max_frame_gap_ms": 18,
+    "x25519_rewrap_100_users_ms": {"median": 21.5, "q25": 21, "q75": 23.5, "runs": 10}
+  }
+}

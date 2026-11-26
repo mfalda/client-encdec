@@ -28,6 +28,8 @@ x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
 hex = "0.4"
 rand = "0.8.5"
 unicode-normalization = "0.1"
+vsss-rs = { version = "6", default-features = false, features = ["alloc", "zeroize"] }
+rand_core10 = { package = "rand_core", version = "0.10" }
 
 [dev-dependencies]
 serde_json = "1"

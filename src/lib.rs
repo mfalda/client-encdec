@@ -26,7 +26,7 @@ use rand::{rngs::OsRng, RngCore};
 use sha2::Sha256;
 use wasm_bindgen::prelude::*;
 use x25519_dalek::{PublicKey, StaticSecret};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 const FORMAT_V3: &str = "v3";
 const FORMAT_V2: &str = "v2";
@@ -467,37 +467,29 @@ pub fn open_escrow_wrap_core(
     open_wrapped_dek_with_sk(&sk, escrow_id, wrapped_dek)
 }
 
-// Constant-time-friendly GF(2^8) arithmetic with AES irreducible polynomial x^8 + x^4 + x^3 + x + 1 (0x11b).
-fn gf256_mul(mut a: u8, mut b: u8) -> u8 {
-    let mut p: u8 = 0;
-    for _ in 0..8 {
-        let mask = 0u8.wrapping_sub(b & 1);
-        p ^= a & mask;
-        let hi = 0u8.wrapping_sub((a >> 7) & 1);
-        a = (a << 1) ^ (0x1b & hi);
-        b >>= 1;
-    }
-    p
-}
+/// Adapter exposing the `rand` 0.8 `OsRng` (backed by `getrandom` with the `js` feature in WASM)
+/// to `vsss-rs`, which requires `rand_core` 0.10.
+struct OsRng10;
 
-fn gf256_pow(mut base: u8, mut exp: u8) -> u8 {
-    let mut acc: u8 = 1;
-    while exp > 0 {
-        if exp & 1 == 1 {
-            acc = gf256_mul(acc, base);
-        }
-        base = gf256_mul(base, base);
-        exp >>= 1;
+impl rand_core10::TryRng for OsRng10 {
+    type Error = core::convert::Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        Ok(OsRng.next_u32())
     }
-    acc
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        Ok(OsRng.next_u64())
+    }
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        OsRng.fill_bytes(dst);
+        Ok(())
+    }
 }
-
-fn gf256_inv(a: u8) -> u8 {
-    gf256_pow(a, 254) // a^(2^8 - 2) in GF(2^8)
-}
+impl rand_core10::TryCryptoRng for OsRng10 {}
 
 /// Splits a hex-encoded secret (e.g., 32-byte escrow key) into `total_shares` Shamir shares
 /// with reconstruction threshold `threshold` (2 <= threshold <= total_shares <= 255).
+/// The arithmetic over GF(2^8) is delegated to `vsss-rs` (table-free, constant-time field operations);
+/// this function only converts to and from the share text format `sss1|<x>|<t>|<hex>`.
 pub fn split_secret_core(
     secret_hex: &str,
     threshold: u8,
@@ -510,30 +502,24 @@ pub fn split_secret_core(
     if secret.is_empty() {
         return Err("secret cannot be empty".into());
     }
-    let n = total_shares as usize;
-    let t = threshold as usize;
-    let mut shares: Vec<Zeroizing<Vec<u8>>> = (0..n)
-        .map(|_| Zeroizing::new(vec![0u8; secret.len()]))
-        .collect();
-    let mut coeffs = Zeroizing::new(vec![0u8; t]);
-    for (byte_idx, &s_byte) in secret.iter().enumerate() {
-        coeffs[0] = s_byte;
-        OsRng.fill_bytes(&mut coeffs[1..]);
-        for share_idx in 0..n {
-            let x = (share_idx + 1) as u8;
-            // Horner's rule evaluation at x
-            let mut y = 0u8;
-            for &c in coeffs.iter().rev() {
-                y = gf256_mul(y, x) ^ c;
-            }
-            shares[share_idx][byte_idx] = y;
-        }
+    let mut raw = vsss_rs::Gf256::split_bytes(
+        threshold as usize,
+        total_shares as usize,
+        secret.as_slice(),
+        OsRng10,
+    )
+    .map_err(|e| format!("secret sharing failed: {e:?}"))?;
+    let mut out = Vec::with_capacity(raw.len());
+    for share in raw.iter_mut() {
+        // vsss-rs layout: share[0] = identifier x, share[1..] = y values
+        out.push(format!(
+            "{SSS_FORMAT}|{}|{threshold}|{}",
+            share[0],
+            hex::encode(&share[1..])
+        ));
+        share.zeroize();
     }
-    Ok(shares
-        .iter()
-        .enumerate()
-        .map(|(i, data)| format!("{SSS_FORMAT}|{}|{threshold}|{}", i + 1, hex::encode(data.as_slice())))
-        .collect())
+    Ok(out)
 }
 
 /// Reconstructs a hex-encoded secret from at least `threshold` Shamir shares.
@@ -570,30 +556,20 @@ pub fn combine_shares_core(shares: &[String]) -> Result<String, String> {
             }
         }
     }
-    let subset = &parsed[..threshold];
-    // Precompute Lagrange basis values L_i(0) in GF(2^8).
-    let mut lagrange = vec![0u8; threshold];
-    for i in 0..threshold {
-        let xi = subset[i].0;
-        let mut num = 1u8;
-        let mut den = 1u8;
-        for j in 0..threshold {
-            if i != j {
-                let xj = subset[j].0;
-                num = gf256_mul(num, xj);
-                den = gf256_mul(den, xi ^ xj);
-            }
-        }
-        lagrange[i] = gf256_mul(num, gf256_inv(den));
+    let mut subset: Vec<Vec<u8>> = parsed[..threshold]
+        .iter()
+        .map(|(x, _, d)| {
+            let mut v = Vec::with_capacity(1 + d.len());
+            v.push(*x);
+            v.extend_from_slice(d);
+            v
+        })
+        .collect();
+    let res = vsss_rs::Gf256::combine_bytes(&subset);
+    for v in subset.iter_mut() {
+        v.zeroize();
     }
-    let mut out = Zeroizing::new(vec![0u8; secret_len]);
-    for byte_idx in 0..secret_len {
-        let mut acc = 0u8;
-        for i in 0..threshold {
-            acc ^= gf256_mul(subset[i].2[byte_idx], lagrange[i]);
-        }
-        out[byte_idx] = acc;
-    }
+    let out = Zeroizing::new(res.map_err(|e| format!("secret recombination failed: {e:?}"))?);
     Ok(hex::encode(out.as_slice()))
 }
 

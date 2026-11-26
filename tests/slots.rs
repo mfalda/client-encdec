@@ -234,3 +234,48 @@ fn full_dek_rotation_preserves_every_record_and_search_label() {
         let _ = tag1; // old label is not carried over; with 8 bits it may collide by chance
     }
 }
+
+#[test]
+fn shamir_shares_from_the_former_hand_written_code_still_combine() {
+    // Positive control: shares produced by the previous in-tree GF(2^8) implementation
+    // (same field polynomial 0x11b) are recovered by the vsss-rs based code, for every triple.
+    let secret = "00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f";
+    let old: Vec<String> = [
+        "sss1|1|3|75f49607228991853d952a25491a33a05f3712977e7b87c81d713279c03215a0",
+        "sss1|2|3|acaf95bbbe559030f8e5944409841e185a8072c6c9798db16d3352e3386e5213",
+        "sss1|3|3|d94a218fd88967c24de914da8c43c34715965212e3677cfee8ebda5124b1b9bc",
+        "sss1|4|3|40d16a9573ef9d2f6cea421320724a55f97ab28a7cdd937dd442d0dc52682248",
+        "sss1|5|3|3534dea115336addd9e6c28da5b5970ab66c925e56c36232519a586e4eb7c9e7",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    for i in 0..5 {
+        for j in (i + 1)..5 {
+            for k in (j + 1)..5 {
+                let subset = vec![old[i].clone(), old[j].clone(), old[k].clone()];
+                assert_eq!(combine_shares_core(&subset).unwrap(), secret, "{i}{j}{k}");
+            }
+        }
+    }
+    // Negative control: a flipped hex digit in one share yields a different secret
+    let mut bad = vec![old[0].clone(), old[1].clone(), old[2].clone()];
+    bad[1] = bad[1].replacen("acaf", "acae", 1);
+    assert_ne!(combine_shares_core(&bad).unwrap(), secret);
+}
+
+#[test]
+fn shamir_new_shares_have_expected_shape_and_never_leak_the_secret_byte_pattern() {
+    let secret = "ab".repeat(32);
+    let shares = split_secret_core(&secret, 2, 4).unwrap();
+    assert_eq!(shares.len(), 4);
+    for (i, s) in shares.iter().enumerate() {
+        let p: Vec<&str> = s.split('|').collect();
+        assert_eq!((p[0], p[1], p[2]), ("sss1", (i + 1).to_string().as_str(), "2"));
+        assert_eq!(p[3].len(), 64);
+        assert_ne!(p[3], secret);
+    }
+    assert!(split_secret_core(&secret, 1, 3).is_err());
+    assert!(split_secret_core(&secret, 4, 3).is_err());
+    assert!(split_secret_core("", 2, 3).is_err());
+}

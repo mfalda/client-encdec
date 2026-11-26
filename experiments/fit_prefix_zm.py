@@ -120,5 +120,14 @@ pl=pc_l/pc_l.sum()
 c2=float((pl**2).sum()); impact_res["surname_real_2010"]={"sum_p2":c2,"top1":float(pl.max()),"top_prefixes":list(pl.index[:8])}
 impact_res["first_real_top_prefixes_male"]=list(pm.index[:8]); impact_res["first_real_top_prefixes_female"]=list(pf.index[:8])
 res["impact"]=impact_res
+
+# ---- prefix counts used by bucket_leakage.py --population census (public US Census data, 3-char normalised prefixes) ----
+CENSUS_OUT = Path(__file__).resolve().parent / "census_prefix_counts.json"
+json.dump({"source": "US Census 2010 surnames; 2020 first names by sex (ethnicolr 2.0.0); names < 100 occurrences are not published",
+           "prefix_len": 3, "min_count": 100,
+           "surname": {k: int(v) for k, v in pc_l.items()},
+           "male": {k: int(round(v)) for k, v in pc_m.items()},
+           "female": {k: int(round(v)) for k, v in pc_f.items()}},
+          open(CENSUS_OUT, "w"), indent=0, sort_keys=True)
 json.dump(out, open(OUT, "w"), indent=2)
 print(json.dumps(impact_res, indent=1))

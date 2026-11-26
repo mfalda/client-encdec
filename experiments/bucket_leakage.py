@@ -22,7 +22,7 @@ Leakage-abuse attacks evaluated:
   - Formal Bayes-optimal Oracle bound
   - Shuffled null control
 
-Run: python experiments/bucket_leakage.py [--n 20000] [--seeds 20] [--out PATH]
+Run: python experiments/bucket_leakage.py [--n 20000] [--seeds 20] [--population synthetic|census] [--out PATH]
 Options must be spelled in full (abbreviations such as --seed are rejected).
 """
 import argparse
@@ -96,7 +96,24 @@ def build_population(kind: str) -> dict[str, Any]:
       - 700 male + 700 female first-name 3-char prefixes (with 3% unisex overlap)
       - 4,500 surname 3-char prefixes (heavy-tailed)
     `compact_366` models the small Faker en_US 366-prefix vocabulary for direct comparison.
+    `census` uses the empirical 3-char prefix frequencies of US Census 2010 surnames and 2020 first names
+    by sex (experiments/census_prefix_counts.json, written by fit_prefix_zm.py): no parametric model;
+    prefixes shared by both sexes are the same string, so "unisex" overlap is whatever the data show.
     """
+    if kind == "census":
+        with open(HERE / "experiments" / "census_prefix_counts.json", encoding="utf-8") as fp:
+            cc = json.load(fp)
+        # end with
+        out: dict[str, Any] = dict(kind=kind)
+        for key, name in (("male", "male"), ("female", "female"), ("surname", "ln")):
+            items = sorted(cc[key].items(), key=lambda kv: (-kv[1], kv[0]))
+            w = np.array([c for _, c in items], dtype=np.float64)
+            out[f"{name}_vocab"] = [k for k, _ in items]
+            out[f"{name}_w"] = w / w.sum()
+            assert len(w) > 100 and abs(out[f"{name}_w"].sum() - 1.0) < 1e-12 and (w > 0).all()
+        # end for
+        return out
+    # end if
     if kind == "heavy_tail":
         v_m, v_f, v_u = 680, 680, 40
         v_last = 4500
@@ -290,6 +307,13 @@ def evaluate_population(pop_name: str, n: int, seeds: int) -> list[dict[str, Any
             mean_rows1 = float(np.mean([size_f[tf[i]] for i in qs]))
             mean_rows2 = float(np.mean([pair[(tf[i], tl[i])] for i in qs]))
 
+            # A-priori baselines: no labels used, guess the most frequent auxiliary prefix
+            # (overall, or within each plaintext sex stratum)
+            prior = sum(1 for p in pf if p == aux_f.most_common(1)[0][0]) / n
+            prior_sex = sum(
+                1 for p, sx in zip(pf, sexes) if p == aux_by_sex[sx].most_common(1)[0][0]
+            ) / n
+
             acc_snap = rank_attack(pf, lf, aux_f)
             acc_sex = aux_sex_attack(pf, sexes, lf, aux_by_sex)
             acc_q = query_stream_attack(rng, pf, lf, aux_f, q=1000)
@@ -315,6 +339,8 @@ def evaluate_population(pop_name: str, n: int, seeds: int) -> list[dict[str, Any
             rec["aux_sex_attack"].append(acc_sex)
             rec["query_attack"].append(acc_q)
             rec["null_attack"].append(acc_null)
+            rec["prior_attack"].append(prior)
+            rec["prior_sex_attack"].append(prior_sex)
             rec["oracle_bound"].append(ora)
             rec["oracle_sex_bound"].append(ora_sex)
         # end for
@@ -365,10 +391,44 @@ def main() -> None:
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--n", type=int, default=20000)
     ap.add_argument("--seeds", type=int, default=20)
-    ap.add_argument("--out", default="experiments/results.json")
+    ap.add_argument("--out", default=None)
+    ap.add_argument(
+        "--population",
+        choices=("synthetic", "census"),
+        default="synthetic",
+        help="synthetic: hand-set Zipf-Mandelbrot populations (results.json); "
+        "census: empirical US Census prefix frequencies (results_census.json)",
+    )
+    ap.add_argument(
+        "--large",
+        action="store_true",
+        help="census only: also run N = 100,000 with 5 seeds (slow, pure Python)",
+    )
     a = ap.parse_args()
 
     check_against_vectors()
+    if a.population == "census":
+        out = a.out or "experiments/results_census.json"
+        census_20k = evaluate_population("census", a.n, a.seeds)
+        census_100k = evaluate_population("census", 100000, 5) if a.large else []
+        res = dict(
+            params=dict(
+                n=a.n,
+                seeds=a.seeds,
+                pref=PREF,
+                bits=BITS,
+                python=sys.version.split()[0],
+                numpy=np.__version__,
+                platform=platform.platform(),
+            ),
+            census_20k=census_20k,
+            census_100k=census_100k,
+        )
+        Path(out).write_text(json.dumps(res, indent=2), encoding="utf-8")
+        write_latex_table(census_20k, HERE / "experiments" / "tab_leakage_census.tex")
+        print(f"Wrote {out} and experiments/tab_leakage_census.tex")
+        return
+    # end if
     heavy_20k = evaluate_population("heavy_tail", a.n, a.seeds)
     compact_20k = evaluate_population("compact_366", a.n, a.seeds)
     heavy_100k = evaluate_population("heavy_tail", 100000, 5)
@@ -387,7 +447,7 @@ def main() -> None:
         compact_366_20k=compact_20k,
         heavy_tail_100k=heavy_100k,
     )
-    Path(a.out).write_text(json.dumps(res, indent=2), encoding="utf-8")
+    Path(a.out or "experiments/results.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
     write_latex_table(heavy_20k, HERE / "experiments" / "tab_leakage.tex")
     write_latex_table(compact_20k, HERE / "experiments" / "tab_leakage_compact.tex")
     print("Wrote experiments/results.json and experiments/tab_leakage.tex")

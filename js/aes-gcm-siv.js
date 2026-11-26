@@ -312,6 +312,24 @@ function unpad(bytes) {
   return bytes.subarray(0, n - 1);
 }
 
+// Deterministic prefix plaintext padded to one fixed block of 4 * prefLen + 1 bytes (a prefix of
+// prefLen characters has at most 4 * prefLen UTF-8 bytes), so that all prefix ciphertexts have the
+// same length. Mirrors `pad_prefix` in src/lib.rs.
+const MAX_PREF_LEN = MAX_PAD_BLOCK / 4;
+function padPrefix(p, prefLen) {
+  return pad(te.encode(p), 4 * prefLen + 1);
+}
+
+// Prefixes written before padding was introduced carry no 0x80 terminator (or are not valid UTF-8
+// once "unpadded") and are read as they are, so that reencryption can migrate them.
+function decodePrefix(bytes) {
+  try {
+    return td.decode(unpad(bytes));
+  } catch {
+    return td.decode(bytes);
+  }
+}
+
 export async function deriveSubkeysJS(keyHex) {
   const key = hexDecode(keyHex);
   if (key.length !== 32) throw new Error("DEK must be 32 bytes");
@@ -340,9 +358,10 @@ export function encryptTextWithExpandedJS(rkPref, rkSuff, text, prefLen, field, 
   requireRecordId(recordId);
   let pct = new Uint8Array(0);
   let suffixPlain = text;
+  if (prefLen > MAX_PREF_LEN) throw new Error("pref_len out of bounds (0..=1024)");
   if (prefLen > 0) {
     const [p, s] = splitChars(text, prefLen);
-    pct = gcmSivEncrypt(rkPref, DET_NONCE, encodeAad(["v3", "prefix", field]), te.encode(p));
+    pct = gcmSivEncrypt(rkPref, DET_NONCE, encodeAad(["v3", "prefix", field]), padPrefix(p, prefLen));
     suffixPlain = s;
   }
   const nonce = new Uint8Array(12);
@@ -369,7 +388,7 @@ export function decryptTextWithExpandedJS(rkPref, rkSuff, ct, field, recordId) {
   const nonce = hexDecode(parts[2]);
   const sct = hexDecode(parts[3]);
   if (nonce.length !== 12) throw new Error("invalid nonce length");
-  const p = pct.length ? td.decode(gcmSivDecrypt(rkPref, DET_NONCE, encodeAad(["v3", "prefix", field]), pct)) : "";
+  const p = pct.length ? decodePrefix(gcmSivDecrypt(rkPref, DET_NONCE, encodeAad(["v3", "prefix", field]), pct)) : "";
   const s = td.decode(unpad(gcmSivDecrypt(rkSuff, nonce, encodeAad(["v3", "suffix", field, recordId, pct]), sct)));
   return p + s;
 }

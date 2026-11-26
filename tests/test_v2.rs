@@ -283,3 +283,40 @@ fn empty_record_id_is_rejected_for_v3() {
     assert_eq!(decrypt_core(&key, &old, "name", "").unwrap(), "Falda");
     assert!(reencrypt_core(&key, &key, &old, 0, "name", "", 32).is_err());
 }
+
+#[test]
+fn prefix_ciphertext_has_fixed_length_whatever_the_prefix() {
+    // Padding of the deterministic prefix: ASCII, non-ASCII and shorter-than-pref_len prefixes
+    // produce ciphertexts of identical length (4 * 3 + 1 padded bytes + 16-byte tag = 58 hex chars).
+    let k = generate_dek_core();
+    for (i, name) in ["Rossi", "Zoë", "Li", "Ünal", "李明华", "A"].iter().enumerate() {
+        let id = format!("p-{i}");
+        let ct = encrypt_core(&k, name, 3, "surname", &id).unwrap();
+        let prefix_hex = ct.split('.').nth(1).unwrap();
+        assert_eq!(prefix_hex.len(), 58, "{name}");
+        assert_eq!(decrypt_core(&k, &ct, "surname", &id).unwrap(), *name);
+        let tok = search_token_core(&k, name, 3, "surname", 0).unwrap();
+        assert!(ct.starts_with(&tok), "{name}");
+    }
+    assert!(encrypt_core(&k, "x", 1025, "f", "r").is_err());
+    assert!(search_token_core(&k, "x", 1025, "f", 0).is_err());
+}
+
+#[test]
+fn v3_prefixes_written_before_padding_still_decrypt_and_migrate() {
+    // Ciphertexts produced by the previous v3 code (unpadded deterministic prefix), DEK = 0x0f * 32.
+    let k = "0f".repeat(32);
+    let old = [
+        ("Rossi", "p-1", "v3.393e4f0b4736f1017bb854965c8dc4941e1a35.c7ddfe7601d1a680aeed8663.1242c5aadab4a65a725be7db87a3e888f66779c45341b2a0f2fe16e111526777a594869ea3dc16c038faa55432c0fb03"),
+        ("Zoë", "p-2", "v3.9dc4be5037e06c33e6966b7352ee005bcf216b0d.4f58431b691ee95ce8e78c9f.5287a92162c5fbd84c91dfd5ac107bed24de4de61946e5dd40f8509eabd6442196218318c186a91fa80e9c4681a9ba4f"),
+        ("Li", "p-3", "v3.fd613d74733a7d2205b284b20a0ad9e80892.780028ab3111bbde1fd7c81e.de6ab7f5d04e9f96d77fb748d6af92106e72c33d664598d3c025c66314c452643f48a892a0af98920ac835f082e9060e"),
+    ];
+    for (plain, id, ct) in old {
+        assert_eq!(decrypt_core(&k, ct, "surname", id).unwrap(), plain);
+        let migrated = reencrypt_core(&k, &k, ct, 3, "surname", id, 32).unwrap();
+        assert_eq!(migrated.split('.').nth(1).unwrap().len(), 58);
+        assert_eq!(decrypt_core(&k, &migrated, "surname", id).unwrap(), plain);
+        // Negative control: the legacy ciphertext is still bound to its record
+        assert!(decrypt_core(&k, ct, "surname", "p-other").is_err());
+    }
+}

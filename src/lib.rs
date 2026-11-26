@@ -729,6 +729,16 @@ fn unpad(mut v: Vec<u8>) -> Result<Vec<u8>, String> {
     Ok(v)
 }
 
+const MAX_PREF_LEN: usize = MAX_PAD_BLOCK / 4;
+
+/// Deterministic prefix plaintext, padded (ISO/IEC 7816-4) to one fixed block of `4 * pref_len + 1`
+/// bytes: a prefix of `pref_len` characters has at most `4 * pref_len` UTF-8 bytes, so every prefix
+/// ciphertext has the same length and does not reveal non-ASCII characters or names shorter than
+/// `pref_len`.
+fn pad_prefix(p: &str, pref_len: usize) -> Vec<u8> {
+    pad(p.as_bytes(), 4 * pref_len + 1)
+}
+
 /// Encrypts `text` in v3 format using HKDF-derived `K_prefix` (if `pref_len > 0`) and `K_suffix`,
 /// binding `field` and `record_id` in canonical length-prefixed AAD to prevent row-swapping.
 /// When `pref_len == 0` (recommended with `searchTag` or local indexing), deterministic prefix
@@ -748,6 +758,9 @@ pub fn encrypt_padded_core(
     if record_id.is_empty() {
         return Err(ERR_EMPTY_RECORD_ID.into());
     }
+    if pref_len > MAX_PREF_LEN {
+        return Err("pref_len out of bounds (0..=1024)".into());
+    }
     let dek = hex_dec_32(key_hex, "DEK")?;
     let (pct, suffix_plain) = if pref_len > 0 {
         let (p, s) = split_chars(text, pref_len);
@@ -757,7 +770,7 @@ pub fn encrypt_padded_core(
             .encrypt(
                 Nonce::from_slice(&DET_NONCE),
                 Payload {
-                    msg: p.as_bytes(),
+                    msg: &pad_prefix(p, pref_len),
                     aad: &aad_v3_prefix(field),
                 },
             )
@@ -806,8 +819,8 @@ pub fn search_token_core(
     field: &str,
     max_chars: usize,
 ) -> Result<String, String> {
-    if pref_len == 0 {
-        return Err("pref_len must be > 0 for deterministic searchToken".into());
+    if pref_len == 0 || pref_len > MAX_PREF_LEN {
+        return Err("pref_len must be in 1..=1024 for deterministic searchToken".into());
     }
     let dek = hex_dec_32(key_hex, "DEK")?;
     let k_pref = derive_subkey(&dek, INFO_PREFIX)?;
@@ -817,7 +830,7 @@ pub fn search_token_core(
         .encrypt(
             Nonce::from_slice(&DET_NONCE),
             Payload {
-                msg: p.as_bytes(),
+                msg: &pad_prefix(p, pref_len),
                 aad: &aad_v3_prefix(field),
             },
         )
@@ -870,6 +883,13 @@ pub fn decrypt_core(
                     },
                 )
                 .map_err(|_| "wrong key or tampered data".to_string())?;
+            // Padded prefix (current format); prefixes written before padding was introduced
+            // carry no 0x80 terminator (or are not valid UTF-8 once "unpadded") and are read as is,
+            // so that `reencrypt_core` can migrate them.
+            let p = match unpad(p.clone()) {
+                Ok(u) if std::str::from_utf8(&u).is_ok() => u,
+                _ => p,
+            };
             String::from_utf8(p).map_err(|_| "invalid UTF-8".to_string())?
         };
         let k_suff = derive_subkey(&dek, INFO_SUFFIX)?;

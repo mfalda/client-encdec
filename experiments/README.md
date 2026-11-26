@@ -7,7 +7,7 @@ queries). `make_tables.py` writes `tab_leakage.tex`. Results: `results.json` (pa
 versions included).
 
     pip install faker numpy
-    python3 -I experiments/bucket_leakage.py --n 20000 --seed 1
+    python3 -I experiments/bucket_leakage.py --n 20000 --seeds 1
     python3 -I experiments/make_tables.py
 
 `results.json` also holds `top_combinations`: of the 100 x 100 = 10,000 combinations of the 100 most common

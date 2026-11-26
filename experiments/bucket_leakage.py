@@ -1,11 +1,14 @@
 """Leakage-abuse evaluation of bucketed search labels (v3 HKDF + canonical HMAC).
 
 Addresses the methodological limitations of compact synthetic name lists by evaluating:
-  1. Heavy-tailed clinical registry population (`heavy_tail`), calibrated to empirical
-     US Census 2010 / Italian ISTAT prefix rank-frequency Zipf-Mandelbrot laws:
-       - 1,400 distinct 3-char first-name prefixes partitioned by plaintext `sex` (M/F, 97% gender-specific)
+  1. Heavy-tailed clinical registry population (`heavy_tail`) with hand-set Zipf-Mandelbrot
+     prefix distributions (not fitted to census data; see fit_prefix_zm.py for a comparison
+     with US Census 2010 surnames and 2020 first names):
+       - 1,400 distinct 3-char first-name prefixes partitioned by plaintext `sex` (M/F; 680 male,
+         680 female, 40 unisex)
        - 4,500 distinct 3-char surname prefixes (heavy-tailed)
-       - N = 20,000 patients (plus sensitivity sweep at N = 100,000 and prefix lengths n in {2, 3, 4})
+       - N = 20,000 patients (plus a sensitivity run at N = 100,000 with 5 seeds); prefix length
+         fixed at 3
        - Multi-seed evaluation (default 20 independent seeds), reporting mean +/- SD.
   2. Compact reference population (`compact_366`, 366 distinct prefixes) matching the original
      Faker en_US vocabulary size so the bucket-saturation artifact at b >= 10 is explicitly shown.
@@ -14,11 +17,13 @@ Leakage-abuse attacks evaluated:
   - Snapshot univariate frequency attack (adversary ii-a, 1-field bucket ranking)
   - Query-stream frequency + volume attack (adversary ii-b, Q = 1,000 queries)
   - Auxiliary-conditioned snapshot attack exploiting plaintext `sex` column (M/F)
-  - Joint 2-field unique-pair linkability and joint (firstname, surname) frequency attack
+  - Joint 2-field unique-pair linkability (the joint (firstname, surname) frequency attack is
+    not implemented)
   - Formal Bayes-optimal Oracle bound
   - Shuffled null control
 
-Run: python experiments/bucket_leakage.py [--n 20000] [--seeds 20]
+Run: python experiments/bucket_leakage.py [--n 20000] [--seeds 20] [--out PATH]
+Options must be spelled in full (abbreviations such as --seed are rejected).
 """
 import argparse
 import collections
@@ -357,7 +362,7 @@ def write_latex_table(rows: list[dict[str, Any]], out_path: Path) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--n", type=int, default=20000)
     ap.add_argument("--seeds", type=int, default=20)
     ap.add_argument("--out", default="experiments/results.json")

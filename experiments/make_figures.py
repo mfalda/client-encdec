@@ -297,7 +297,7 @@ def make_fig3(out_dir: Path) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--bench", default=str(HERE / "bench_results.json"))
     ap.add_argument("--out-dir", default=str(HERE))
     a = ap.parse_args()

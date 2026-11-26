@@ -707,6 +707,8 @@ fn split_chars(text: &str, pref_len: usize) -> (&str, &str) {
     text.split_at(idx)
 }
 
+const ERR_EMPTY_RECORD_ID: &str = "record_id must not be empty: it binds each ciphertext to its row";
+
 fn aad_v3_prefix(field: &str) -> Vec<u8> {
     encode_aad(&[FORMAT_V3.as_bytes(), b"prefix", field.as_bytes()])
 }
@@ -755,6 +757,7 @@ fn unpad(mut v: Vec<u8>) -> Result<Vec<u8>, String> {
 /// binding `field` and `record_id` in canonical length-prefixed AAD to prevent row-swapping.
 /// When `pref_len == 0` (recommended with `searchTag` or local indexing), deterministic prefix
 /// encryption is skipped completely (`v3..<nonce>.<suffix_ct>`).
+/// Returns an error if `record_id` is empty.
 pub fn encrypt_padded_core(
     key_hex: &str,
     text: &str,
@@ -765,6 +768,9 @@ pub fn encrypt_padded_core(
 ) -> Result<String, String> {
     if pad_block == 0 || pad_block > MAX_PAD_BLOCK {
         return Err("pad_block out of bounds (1..=4096)".into());
+    }
+    if record_id.is_empty() {
+        return Err(ERR_EMPTY_RECORD_ID.into());
     }
     let dek = hex_dec_32(key_hex, "DEK")?;
     let (pct, suffix_plain) = if pref_len > 0 {
@@ -848,6 +854,7 @@ pub fn search_token_core(
 }
 
 /// Decrypts a `v3` ciphertext (enforcing `field` and `record_id` binding) or a legacy `v2` ciphertext.
+/// A `v3` ciphertext requires a non-empty `record_id`; legacy `v2` values carry none.
 pub fn decrypt_core(
     key_hex: &str,
     ct: &str,
@@ -856,6 +863,9 @@ pub fn decrypt_core(
 ) -> Result<String, String> {
     let dek = hex_dec_32(key_hex, "DEK")?;
     if ct.starts_with("v3.") {
+        if record_id.is_empty() {
+            return Err(ERR_EMPTY_RECORD_ID.into());
+        }
         let parts: Vec<&str> = ct.split(SEP).collect();
         if parts.len() != 4 || parts[0] != FORMAT_V3 {
             return Err("unrecognized ciphertext format".into());

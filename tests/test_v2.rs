@@ -265,3 +265,21 @@ fn v2_values_decrypt_and_migrate_cleanly_to_v3() {
         }
     }
 }
+
+#[test]
+fn empty_record_id_is_rejected_for_v3() {
+    let key = k();
+    for pl in [0, 3] {
+        assert!(encrypt_core(&key, "Rossi", pl, "surname", "").is_err());
+        assert!(encrypt_padded_core(&key, "Rossi", pl, "surname", "", 32).is_err());
+    }
+    let ct = encrypt_core(&key, "Rossi", 0, "surname", "p-1").unwrap();
+    assert!(decrypt_core(&key, &ct, "surname", "").is_err());
+    // Positive control: the same ciphertext opens with its own id and not with another.
+    assert_eq!(decrypt_core(&key, &ct, "surname", "p-1").unwrap(), "Rossi");
+    assert!(decrypt_core(&key, &ct, "surname", "p-2").is_err());
+    // Legacy v2 values carry no record id and stay readable, but cannot be re-encrypted unbound.
+    let old = legacy_v2_encrypt(&key, "Falda", 3, "name", false);
+    assert_eq!(decrypt_core(&key, &old, "name", "").unwrap(), "Falda");
+    assert!(reencrypt_core(&key, &key, &old, 0, "name", "", 32).is_err());
+}

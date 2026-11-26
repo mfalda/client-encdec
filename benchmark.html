@@ -161,12 +161,11 @@
           <tr>
             <th>Workload</th>
             <th>WASM v3 (median [IQR])</th>
-            <th>Web Crypto AES-GCM (median [IQR])</th>
             <th>Notes</th>
           </tr>
         </thead>
         <tbody id="workloadBody">
-          <tr><td colspan="4" class="status" style="text-align:center;">Waiting for benchmark run...</td></tr>
+          <tr><td colspan="3" class="status" style="text-align:center;">Waiting for benchmark run...</td></tr>
         </tbody>
       </table>
       <div id="domSandbox" class="dom-sandbox" aria-hidden="true"></div>
@@ -203,9 +202,6 @@
     const crossOriginIso = window.crossOriginIsolated ? "yes (high-res timer)" : "no (clamped ~0.1 ms timer)";
     envLine.textContent = `Browser: ${ua} | Logical cores: ${hw} | Cross-origin isolated: ${crossOriginIso}`;
 
-    const te = new TextEncoder();
-    const td = new TextDecoder("utf-8", { fatal: true });
-
     function quantile(sorted, q) {
       const pos = (sorted.length - 1) * q;
       const base = Math.floor(pos);
@@ -222,93 +218,6 @@
         q25: quantile(s, 0.25),
         q75: quantile(s, 0.75),
         runs: s.length,
-      };
-    }
-
-    function padIso(bytes, block = 32) {
-      const target = Math.ceil((bytes.length + 1) / block) * block;
-      const out = new Uint8Array(target);
-      out.set(bytes, 0);
-      out[bytes.length] = 0x80;
-      return out;
-    }
-
-    function unpadIso(bytes) {
-      let n = bytes.length;
-      while (n > 0 && bytes[n - 1] === 0) n--;
-      if (n === 0 || bytes[n - 1] !== 0x80) throw new Error("invalid padding");
-      return bytes.subarray(0, n - 1);
-    }
-
-    // Fast lookup table hex encoding/decoding for fair browser Web Crypto serialization
-    const HEX_TABLE = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
-    function fastHexEnc(u8) {
-      let s = "";
-      for (let i = 0; i < u8.length; i++) s += HEX_TABLE[u8[i]];
-      return s;
-    }
-    const HEX_VAL = new Int8Array(128).fill(-1);
-    for (let i = 0; i < 10; i++) HEX_VAL[48 + i] = i;
-    for (let i = 0; i < 6; i++) { HEX_VAL[65 + i] = 10 + i; HEX_VAL[97 + i] = 10 + i; }
-    function fastHexDec(str) {
-      const out = new Uint8Array(str.length >> 1);
-      for (let i = 0, j = 0; i < out.length; i++, j += 2) {
-        out[i] = (HEX_VAL[str.charCodeAt(j)] << 4) | HEX_VAL[str.charCodeAt(j + 1)];
-      }
-      return out;
-    }
-
-    async function makeWebCryptoHelper(dekHex) {
-      const cryptoKey = await crypto.subtle.importKey(
-        "raw",
-        fastHexDec(dekHex),
-        { name: "AES-GCM" },
-        false,
-        ["encrypt", "decrypt"]
-      );
-      return {
-        async encDec(text, field, recId) {
-          const nonce = crypto.getRandomValues(new Uint8Array(12));
-          const aad = te.encode(`wc|${field}|${recId}`);
-          const pt = padIso(te.encode(text), 32);
-          const ctBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, cryptoKey, pt);
-          const wire = `wc..${fastHexEnc(nonce)}.${fastHexEnc(new Uint8Array(ctBuf))}`;
-          const parts = wire.split(".");
-          const decBuf = await crypto.subtle.decrypt(
-            { name: "AES-GCM", iv: fastHexDec(parts[2]), additionalData: aad },
-            cryptoKey,
-            fastHexDec(parts[3])
-          );
-          return td.decode(unpadIso(new Uint8Array(decBuf)));
-        },
-        async encryptOnly(text, field, recId) {
-          const nonce = crypto.getRandomValues(new Uint8Array(12));
-          const aad = te.encode(`wc|${field}|${recId}`);
-          const pt = padIso(te.encode(text), 32);
-          const ctBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, cryptoKey, pt);
-          return `wc..${fastHexEnc(nonce)}.${fastHexEnc(new Uint8Array(ctBuf))}`;
-        },
-        async decryptOnly(wire, field, recId) {
-          const parts = wire.split(".");
-          const aad = te.encode(`wc|${field}|${recId}`);
-          const decBuf = await crypto.subtle.decrypt(
-            { name: "AES-GCM", iv: fastHexDec(parts[2]), additionalData: aad },
-            cryptoKey,
-            fastHexDec(parts[3])
-          );
-          return td.decode(unpadIso(new Uint8Array(decBuf)));
-        },
-        async encryptBlob(plaintextStr, aadStr) {
-          const nonce = crypto.getRandomValues(new Uint8Array(12));
-          const aad = te.encode(aadStr);
-          const ctBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, cryptoKey, te.encode(plaintextStr));
-          return { nonce, ct: new Uint8Array(ctBuf) };
-        },
-        async decryptBlob(blobObj, aadStr) {
-          const aad = te.encode(aadStr);
-          const decBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: blobObj.nonce, additionalData: aad }, cryptoKey, blobObj.ct);
-          return td.decode(new Uint8Array(decBuf));
-        },
       };
     }
 
@@ -359,7 +268,6 @@
       const ns = [50, 100, 150, 200, 250];
       const batch = report.batch_encdec;
       const series = [
-        { key: "webcrypto_gcm_us", label: "Web Crypto (AES-GCM, HW)", color: "#2e7d32" },
         { key: "wasm_pref0_us", label: "WASM v3 (GCM-SIV, prefLen=0)", color: "#1565c0" },
         { key: "wasm_pref3_us", label: "WASM v3 (GCM-SIV, prefLen=3)", color: "#0288d1" },
         { key: "pure_js_gcmsiv_us", label: "Reference Pure JS (GCM-SIV)", color: "#c62828" },
@@ -418,7 +326,6 @@
       const sizes = [16, 256, 4096];
       const sizeLabels = ["16 B (name)", "256 B (address)", "4096 B (note)"];
       const pSeries = [
-        { key: "webcrypto_gcm_us", label: "Web Crypto (AES-GCM)", color: "#2e7d32" },
         { key: "wasm_pref0_us", label: "WASM v3 (GCM-SIV)", color: "#1565c0" },
       ];
       const allVals2 = [];
@@ -444,7 +351,7 @@
         p2Bars += `<text x="${cx}" y="${p2.y0 + p2.h + 18}" text-anchor="middle" font-size="11" fill="#374151">${sizeLabels[idx]}</text>`;
         pSeries.forEach((s, si) => {
           const stat = report.payload_scaling[sz][s.key];
-          const bx = cx + (si === 0 ? -barW - 3 : 3);
+          const bx = cx - barW / 2;
           const ym = yMap2(stat.median), yL = yMap2(stat.q25), yH = yMap2(stat.q75);
           const bh = Math.max(2, p2.y0 + p2.h - ym);
           p2Bars += `<rect x="${bx}" y="${ym}" width="${barW}" height="${bh}" fill="${s.color}" fill-opacity="0.86" rx="2"/>`;
@@ -455,7 +362,7 @@
         });
       });
 
-      let p2Legend = `<rect x="${p2.x0 + 10}" y="${p2.y0 + 8}" width="185" height="46" rx="5" fill="#ffffff" fill-opacity="0.92" stroke="#d1d5db"/>`;
+      let p2Legend = `<rect x="${p2.x0 + 10}" y="${p2.y0 + 8}" width="185" height="${19 * pSeries.length + 8}" rx="5" fill="#ffffff" fill-opacity="0.92" stroke="#d1d5db"/>`;
       pSeries.forEach((s, i) => {
         const ly = p2.y0 + 23 + i * 19;
         p2Legend += `<rect x="${p2.x0 + 18}" y="${ly - 8}" width="14" height="10" fill="${s.color}" fill-opacity="0.86" rx="2"/>`;
@@ -476,7 +383,7 @@
           <text x="18" y="${p1.y0 + p1.h / 2}" text-anchor="middle" font-size="12" fill="#111" transform="rotate(-90 18 ${p1.y0 + p1.h / 2})">Median time per name (µs, log scale)</text>
 
           <!-- Panel (b) -->
-          <text x="${p2.x0 + p2.w / 2}" y="24" text-anchor="middle" font-size="13" font-weight="600" fill="#111">(b) Payload scaling (HW AES-NI vs. WASM)</text>
+          <text x="${p2.x0 + p2.w / 2}" y="24" text-anchor="middle" font-size="13" font-weight="600" fill="#111">(b) Payload scaling</text>
           ${p2Grid}
           <rect x="${p2.x0}" y="${p2.y0}" width="${p2.w}" height="${p2.h}" fill="none" stroke="#374151" stroke-width="1.2"/>
           ${p2Legend}
@@ -520,14 +427,12 @@
       const includePureJs = document.getElementById("includePureJs").checked;
       const dek = generateDek();
       const { rkPref, rkSuff } = await deriveSubkeysJS(dek);
-      const wc = await makeWebCryptoHelper(dek);
 
       statusEl.textContent = "Warming up JIT and WebAssembly...";
       await yieldFrame();
       for (let i = 0; i < 60; i++) {
         const c = encryptText(dek, "Mario Rossi", 3, "name", `w-${i}`);
         decryptText(dek, c, "name", `w-${i}`);
-        await wc.encDec("Mario Rossi", "name", `w-${i}`);
         if (includePureJs && i < 10) {
           const jc = encryptTextWithExpandedJS(rkPref, rkSuff, "Mario Rossi", 3, "name", `w-${i}`);
           decryptTextWithExpandedJS(rkPref, rkSuff, jc, "name", `w-${i}`);
@@ -541,7 +446,7 @@
         statusEl.textContent = `Benchmarking batch size N=${N} (${REPS} runs)...`;
         await yieldFrame();
         const names = makeNames(N);
-        const wasmP0 = [], wasmP3 = [], webCrypto = [], pureJs = [];
+        const wasmP0 = [], wasmP3 = [], pureJs = [];
 
         for (let r = 0; r < REPS; r++) {
           // Run enough inner ops (>= 400) so browser 0.1 ms timer clamping is negligible
@@ -566,12 +471,6 @@
           }
           wasmP3.push(((performance.now() - t0) * 1000) / total);
 
-          t0 = performance.now();
-          for (let i = 0; i < N; i++) {
-            await wc.encDec(names[i], "name", String(i));
-          }
-          webCrypto.push(((performance.now() - t0) * 1000) / N);
-
           if (includePureJs) {
             const jsCount = Math.min(N, 50);
             t0 = performance.now();
@@ -585,7 +484,6 @@
         batchResults[N] = {
           wasm_pref0_us: summarize(wasmP0),
           wasm_pref3_us: summarize(wasmP3),
-          webcrypto_gcm_us: summarize(webCrypto),
           pure_js_gcmsiv_us: includePureJs ? summarize(pureJs) : null,
         };
       }
@@ -597,7 +495,7 @@
         await yieldFrame();
         const sample = "A".repeat(size);
         const M = size === 4096 ? 60 : 250;
-        const wasmP0 = [], wcArr = [];
+        const wasmP0 = [];
         for (let r = 0; r < REPS; r++) {
           let t0 = performance.now();
           for (let i = 0; i < M; i++) {
@@ -605,26 +503,19 @@
             decryptText(dek, ct, "note", String(i));
           }
           wasmP0.push(((performance.now() - t0) * 1000) / M);
-
-          t0 = performance.now();
-          for (let i = 0; i < M; i++) {
-            await wc.encDec(sample, "note", String(i));
-          }
-          wcArr.push(((performance.now() - t0) * 1000) / M);
         }
         payloadResults[size] = {
           wasm_pref0_us: summarize(wasmP0),
-          webcrypto_gcm_us: summarize(wcArr),
         };
       }
 
-      // 3. Bucket decrypt + filter + REAL DOM rendering (555 and 1,567 rows x 2 cols)
+      // 3. Bucket decrypt + filter + REAL DOM rendering (555 and 1,567 rows x 2 cols: synthetic bucket sizes)
       const domSandbox = document.getElementById("domSandbox");
       const bucketWorkloads = {};
       for (const rowsCount of [555, 1567]) {
         statusEl.textContent = `Benchmarking bucket decrypt + DOM render (${rowsCount} rows x 2 cols)...`;
         await yieldFrame();
-        const rowsWasm = [], rowsWc = [];
+        const rowsWasm = [];
         for (let i = 0; i < rowsCount; i++) {
           const fn = firstNames[i % firstNames.length];
           const sn = lastNames[(i * 7) % lastNames.length];
@@ -633,13 +524,8 @@
             fn: encryptText(dek, fn, 0, "firstname", `p-${i}`),
             sn: encryptText(dek, sn, 0, "surname", `p-${i}`),
           });
-          rowsWc.push({
-            id: `p-${i}`,
-            fn: await wc.encryptOnly(fn, "firstname", `p-${i}`),
-            sn: await wc.encryptOnly(sn, "surname", `p-${i}`),
-          });
         }
-        const wasmMs = [], wcMs = [];
+        const wasmMs = [];
         const bReps = Math.min(REPS, 15);
         for (let r = 0; r < bReps; r++) {
           let t0 = performance.now();
@@ -655,33 +541,17 @@
           }
           domSandbox.replaceChildren(frag);
           wasmMs.push(performance.now() - t0);
-
-          t0 = performance.now();
-          const frag2 = document.createDocumentFragment();
-          for (const row of rowsWc) {
-            const f = await wc.decryptOnly(row.fn, "firstname", row.id);
-            const s = await wc.decryptOnly(row.sn, "surname", row.id);
-            if (normalizeSearch(f).startsWith("mar")) {
-              const div = document.createElement("div");
-              div.textContent = `${row.id}: ${f} ${s}`;
-              frag2.appendChild(div);
-            }
-          }
-          domSandbox.replaceChildren(frag2);
-          wcMs.push(performance.now() - t0);
         }
         bucketWorkloads[rowsCount] = {
           wasm_decrypt_dom_ms: summarize(wasmMs),
-          webcrypto_decrypt_dom_ms: summarize(wcMs),
         };
       }
 
-      // 4. Mode 3 local encrypted index (20,000 patients: WASM vs Web Crypto AES-GCM)
-      statusEl.textContent = "Benchmarking Mode 3 local encrypted index (20,000 patients, WASM & Web Crypto)...";
+      // 4. Mode 3 local encrypted index (20,000 patients)
+      statusEl.textContent = "Benchmarking Mode 3 local encrypted index (20,000 patients)...";
       await yieldFrame();
       const N_LOCAL = 20000;
       const encRows20k = [];
-      const wcRows20k = [];
       for (let i = 0; i < N_LOCAL; i++) {
         const id = `p-${i}`;
         const fn = firstNames[i % firstNames.length];
@@ -694,14 +564,9 @@
             surname: encryptText(dek, sn, 0, "surname", id),
           },
         });
-        wcRows20k.push({
-          id,
-          fn: await wc.encryptOnly(fn, "firstname", id),
-          sn: await wc.encryptOnly(sn, "surname", id),
-        });
       }
       const api = { decryptText, normalizeSearch, encryptIndexBlob, decryptIndexBlob };
-      const syncMs = [], wcSyncMs = [], reloadMs = [], wcReloadMs = [], queryUs = [];
+      const syncMs = [], reloadMs = [], queryUs = [];
       for (let r = 0; r < 3; r++) {
         const idx = new LocalEncryptedIndex(api, "patients_20k");
         let t0 = performance.now();
@@ -713,23 +578,6 @@
         t0 = performance.now();
         idx2.importEncryptedBlob(dek, blob);
         reloadMs.push(performance.now() - t0);
-
-        // Web Crypto initial sync decrypt (40,000 encrypted fields)
-        const wcMap = new Map();
-        t0 = performance.now();
-        for (const row of wcRows20k) {
-          const f = await wc.decryptOnly(row.fn, "firstname", row.id);
-          const s = await wc.decryptOnly(row.sn, "surname", row.id);
-          wcMap.set(row.id, { f, s });
-        }
-        wcSyncMs.push(performance.now() - t0);
-
-        // Web Crypto single-blob cache reload (AES-GCM hardware acceleration on ~5 MB JSON)
-        const plainJson = JSON.stringify({ lastSync: 1700020000, entries: Array.from(idx.entries.values()) });
-        const wcBlob = await wc.encryptBlob(plainJson, "patients_20k");
-        t0 = performance.now();
-        JSON.parse(await wc.decryptBlob(wcBlob, "patients_20k"));
-        wcReloadMs.push(performance.now() - t0);
 
         t0 = performance.now();
         for (let q = 0; q < 200; q++) {
@@ -784,27 +632,13 @@
       }
       worker.terminate();
 
-      // X25519 revocation re-wrap for 100 users (WASM X25519 vs Web Crypto ECDH P-256)
+      // X25519 revocation re-wrap for 100 users (WASM X25519)
       const newDek = generateDek();
       const rewrap100 = [];
       for (let r = 0; r < 10; r++) {
         const t0 = performance.now();
         for (let u = 0; u < 100; u++) wrapDekForUser(newDek, publicKey, `u-${u}`);
         rewrap100.push(performance.now() - t0);
-      }
-
-      const wcRecipient = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
-      const dekBytes = fastHexDec(newDek);
-      const wcRewrap100 = [];
-      for (let r = 0; r < 5; r++) {
-        const t0 = performance.now();
-        for (let u = 0; u < 100; u++) {
-          const eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
-          const ss = await crypto.subtle.deriveBits({ name: "ECDH", public: wcRecipient.publicKey }, eph.privateKey, 256);
-          const wk = await crypto.subtle.importKey("raw", ss, { name: "AES-GCM" }, false, ["encrypt"]);
-          await crypto.subtle.encrypt({ name: "AES-GCM", iv: crypto.getRandomValues(new Uint8Array(12)) }, wk, dekBytes);
-        }
-        wcRewrap100.push(performance.now() - t0);
       }
 
       lastReport = {
@@ -820,16 +654,13 @@
         bucket_dom_workloads: bucketWorkloads,
         local_index_20k: {
           initial_sync_decrypt_ms: summarize(syncMs),
-          webcrypto_initial_sync_decrypt_ms: summarize(wcSyncMs),
           blob_reload_ms: summarize(reloadMs),
-          webcrypto_blob_reload_ms: summarize(wcReloadMs),
           local_query_us: summarize(queryUs),
         },
         kdf_and_revocation: {
           worker_argon2id_open_ms: summarize(workerArgonMs),
           main_thread_max_frame_gap_ms: Number(maxFrameGapMs.toFixed(1)),
           x25519_rewrap_100_users_ms: summarize(rewrap100),
-          webcrypto_ecdh_p256_rewrap_100_users_ms: summarize(wcRewrap100),
         },
       };
 
@@ -840,45 +671,38 @@
 
       document.getElementById("workloadBody").innerHTML = `
         <tr>
-          <td>Bucket decrypt + filter + DOM render (555 rows &times; 2 cols, b=6)</td>
+          <td>Bucket decrypt + filter + DOM render (555 rows &times; 2 cols)</td>
           <td><b>${fmt(bucketWorkloads[555].wasm_decrypt_dom_ms, "ms")}</b></td>
-          <td>${fmt(bucketWorkloads[555].webcrypto_decrypt_dom_ms, "ms")}</td>
-          <td>Includes real DOM insertion</td>
+          <td>Includes real DOM insertion (synthetic bucket size)</td>
         </tr>
         <tr>
-          <td>Bucket decrypt + filter + DOM render (1,567 rows &times; 2 cols, b=4)</td>
+          <td>Bucket decrypt + filter + DOM render (1,567 rows &times; 2 cols)</td>
           <td><b>${fmt(bucketWorkloads[1567].wasm_decrypt_dom_ms, "ms")}</b></td>
-          <td>${fmt(bucketWorkloads[1567].webcrypto_decrypt_dom_ms, "ms")}</td>
-          <td>Includes real DOM insertion</td>
+          <td>Includes real DOM insertion (synthetic bucket size)</td>
         </tr>
         <tr>
           <td>Mode 3 initial sync + decrypt (20,000 patients &times; 2 cols)</td>
           <td><b>${fmt(lastReport.local_index_20k.initial_sync_decrypt_ms, "ms", 0)}</b></td>
-          <td>${fmt(lastReport.local_index_20k.webcrypto_initial_sync_decrypt_ms, "ms", 0)}</td>
           <td>Zero query leakage (40,000 field decrypts)</td>
         </tr>
         <tr>
           <td>Mode 3 encrypted cache reload (~5 MB IndexedDB blob)</td>
           <td><b>${fmt(lastReport.local_index_20k.blob_reload_ms, "ms", 0)}</b></td>
-          <td>${fmt(lastReport.local_index_20k.webcrypto_blob_reload_ms, "ms", 0)}</td>
-          <td>Single large blob (HW AES-NI vs. fixsliced WASM)</td>
+          <td>Single large encrypted blob</td>
         </tr>
         <tr>
           <td>Mode 3 local multi-field search (20,000 patients)</td>
           <td><b>${fmt(lastReport.local_index_20k.local_query_us, "µs", 0)}</b></td>
-          <td>Same (in-memory JS)</td>
           <td>Prefix / substring, 100% offline</td>
         </tr>
         <tr>
           <td>Argon2id slot open in Web Worker (64 MiB, t=10, p=4)</td>
           <td><b>${fmt(lastReport.kdf_and_revocation.worker_argon2id_open_ms, "ms", 0)}</b></td>
-          <td>Not supported in Web Crypto API</td>
           <td>Max main-thread frame gap: <b>${lastReport.kdf_and_revocation.main_thread_max_frame_gap_ms} ms</b> (UI stays smooth)</td>
         </tr>
         <tr>
           <td>Asymmetric DEK revocation re-wrap (100 remaining clinicians)</td>
           <td><b>${fmt(lastReport.kdf_and_revocation.x25519_rewrap_100_users_ms, "ms")}</b> (X25519)</td>
-          <td>${fmt(lastReport.kdf_and_revocation.webcrypto_ecdh_p256_rewrap_100_users_ms, "ms")} (ECDH P-256)</td>
           <td>Zero user passwords needed</td>
         </tr>
       `;

@@ -136,5 +136,26 @@ const pp = run("pepper.mjs", ["alice", "--state", state]);
 ok(pp, "pepper");
 assert.equal(pp.stdout.trim(), api.deriveUserPepper(master, "alice"));
 
+// 7. SQL export: users, escrow and records become INSERT/UPDATE statements in one transaction
+const sqlRec = path.join(tmp, "sql-records.jsonl");
+fs.writeFileSync(sqlRec, [
+  JSON.stringify({ id: "p-1", surname: "v3..aa.bb", surname_tag: "1d", note: "O'Brien \\ \n" }),
+  JSON.stringify({ id: "p-2", surname: "v3..cc.dd", surname_tag: "02", note: null }),
+].join("\n") + "\n");
+const exp = (extra) => spawnSync(process.execPath, [path.join(root, "admin", "export-sql.mjs"), ...extra], { cwd: root, encoding: "utf8" });
+const sqlOut = exp(["--users", path.join(state, "users.json"), "--escrow", path.join(state, "escrow.json"), "--records", sqlRec, "--table", "patients"]);
+ok(sqlOut, "export-sql");
+const nUsers = Object.keys(readJson(path.join(state, "users.json"))).length;
+assert.ok(sqlOut.stdout.startsWith("START TRANSACTION;\n") && sqlOut.stdout.endsWith("COMMIT;\n"));
+assert.equal(sqlOut.stdout.split("\n").filter((l) => l.startsWith("INSERT INTO `encdec_users`")).length, nUsers);
+assert.equal(sqlOut.stdout.split("\n").filter((l) => l.startsWith("INSERT INTO `encdec_escrow`")).length, 1);
+assert.equal(sqlOut.stdout.split("\n").filter((l) => l.startsWith("UPDATE `patients`")).length, 2);
+assert.ok(sqlOut.stdout.includes("`surname_tag` = '1d'") && sqlOut.stdout.includes("`note` = NULL"));
+assert.ok(!sqlOut.stdout.includes("O'Brien"), "a value with a quote or backslash must not appear as plain text");
+assert.ok(sqlOut.stdout.includes("CONVERT(X'" + Buffer.from("O'Brien \\ \n").toString("hex") + "' USING utf8mb4)"));
+assert.notEqual(exp(["--records", sqlRec, "--table", "patients; DROP TABLE x"]).status, 0, "bad table name must be refused");
+assert.notEqual(exp(["--records", sqlRec, "--table", "patients", "--key", "missing"]).status, 0, "records without the key must be refused");
+assert.equal(exp(["--records", sqlRec, "--table", "patients", "--no-transaction"]).stdout.includes("TRANSACTION"), false);
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("admin flow: all checks passed");

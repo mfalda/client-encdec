@@ -58,4 +58,4 @@ console.log(`  escrow: ${t}-of-${n} shares in ${path.join(state, "escrow-shares"
 console.log("Next steps:");
 console.log("  1. Give each share file to a DIFFERENT custodian, then delete the files from this server.");
 console.log("  2. Back up master.secret separately from the database backups (without it nothing opens).");
-console.log("  3. Import users.json (and escrow.json) into your database; never import master.secret.");
+console.log("  3. Import users.json (and escrow.json) into your database (node admin/export-sql.mjs prints the SQL); never import master.secret.");

@@ -1,0 +1,8 @@
+{
+  "idField": "id",
+  "fields": {
+    "firstname": { "prefLen": 0, "tag": { "column": "firstname_tag", "prefLen": 3, "bits": 6 } },
+    "surname":   { "prefLen": 0, "tag": { "column": "surname_tag",   "prefLen": 3, "bits": 6 } },
+    "state":     { "prefLen": 0 }
+  }
+}

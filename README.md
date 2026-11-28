@@ -76,13 +76,27 @@ The service operations are small Node.js scripts in [`admin/`](admin/), meant to
 
 | File | Contents | Where | Secret? |
 | --- | --- | --- | --- |
-| `master.secret` | Server master secret | Server only, mode 0400, **backed up apart from the database** | Yes |
+| `master.secret` | Server master secret | Application server only, mode 0400, **never on the database server, backed up apart from the database** | Yes |
 | `users.json` | Per user: `publicKey`, `privateSlot` (`uslot2`), `wrappedDek` (`wrap2`) | Your database (one row per user) | No by itself, but a stolen copy plus the master secret allows offline passphrase guessing |
 | `escrow.json` | Escrow public key and `wrap2` of the DEK | Your database | No |
 | `escrow-shares/share-N.txt` | Shamir shares of the escrow private key | One per custodian, **not on the server** | Yes |
 | the DEK | | Nowhere: it exists in memory only | Yes |
 
 Passphrases are read from the terminal without echo. Without a terminal (cron, tests) the scripts use `ENCDEC_ADMIN_PASSPHRASE` and `ENCDEC_NEW_PASSPHRASE`, which are less safe because environments can be read by other processes. No passphrase is ever taken from the command line.
+
+### Two servers: application and database
+
+The setup involves two machines (or two roles, if they run on the same host):
+
+| | Application server (web server, e.g. MediaWiki) | Database server (MariaDB/MySQL) |
+| --- | --- | --- |
+| Holds | `master.secret`; the `admin/` scripts and `pkg/`; the code that serves the session values (below) | Tables `encdec_users` and `encdec_escrow`; the encrypted columns and, for Mode 2, the label columns |
+| Must not hold | The DEK on disk, the escrow shares | `master.secret`, the pepper, the DEK |
+| You install | The scripts of this section and a **session endpoint** you write for your application | Only the tables (`CREATE TABLE`, `ALTER TABLE` below) and the data (`import.sql`) |
+
+The browser never talks to the database. After login it asks the application server for its key material; the application server reads that user's row from `encdec_users` on the database server, computes the pepper from `master.secret`, and answers with `userId`, `userPepper`, `uslot2` (`privateSlot`) and `wrap2` (`wrappedDek`). This endpoint is **not** part of the library: for MediaWiki see the sketch in *MediaWiki and Semantic MediaWiki*. The demo (`index.html` served by `python3 -m http.server`) does not include it: it simulates the server inside the page.
+
+Keeping `master.secret` off the database server is what makes a stolen database dump useless for offline passphrase guessing.
 
 ### Where the data goes (database)
 
@@ -166,7 +180,7 @@ The administrator needs only their own passphrase. The script prints a one-time 
 
 ### 3. The per-user pepper
 
-After authenticating a user, the server computes `deriveUserPepper(master_secret, userId)` and sends it to the browser together with that user's `uslot2` and `wrap2`. **The master secret never goes to the browser.** The pepper is derived, not stored: do not put it in the database. `node admin/pepper.mjs <userId>` prints it, for tests and for checking an implementation in another language.
+After authenticating a user, the **application server** computes `deriveUserPepper(master_secret, userId)`, reads that user's `uslot2` and `wrap2` from `encdec_users` on the **database server**, and sends the three values to the browser (the session endpoint of *Two servers*). **The master secret never goes to the browser.** The pepper is derived, not stored: do not put it in the database. `node admin/pepper.mjs <userId>` prints it, for tests and for checking an implementation in another language.
 
 Use a `userId` that never changes (for example a numeric id): if it changes, the pepper changes and the user's slot no longer opens.
 
@@ -246,8 +260,8 @@ public static function onMakeGlobalVariablesScript( array &$vars, OutputPage $ou
     $vars['clientEncdec'] = [
         'userId' => $uid,
         'userPepper' => hash_hmac( 'sha256', $msg, hex2bin( $master ) ),
-        'privateSlot' => /* uslot2 of this user, from your table */,
-        'wrappedDek' => /* wrap2 of this user */,
+        'privateSlot' => /* uslot2: SELECT uslot2, wrap2 FROM encdec_users WHERE user_id = ? (database server) */,
+        'wrappedDek' => /* wrap2 from the same row */,
     ];
 }
 ```

@@ -301,4 +301,4 @@ python experiments/bucket_leakage.py --n 20000 --seeds 20
 
 ## License
 
-Licensed under Apache License, Version 2.0 ([LICENSE_APACHE](LICENSE_APACHE)).
+Licensed under Apache License, Version 2.0 ([LICENSE](LICENSE)).

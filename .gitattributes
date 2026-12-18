@@ -1,0 +1,5 @@
+# Text files are stored and checked out with LF line endings; git detects binary files by itself.
+* text=auto eol=lf
+
+# Windows batch files need CRLF.
+*.bat text eol=crlf

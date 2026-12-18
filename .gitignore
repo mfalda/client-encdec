@@ -7,3 +7,15 @@ wasm-pack.log
 .directory
 experiments/node_modules/
 CRITICHE.md
+
+# Administration state and data exports: secrets and plaintext, never commit them
+encdec-state/
+rotated/
+escrow-shares/
+share-*.txt
+*.secret
+*.master
+import*.sql
+*.jsonl
+
+.Rhistory

@@ -9,7 +9,7 @@ Browser-side searchable field-level encryption in WebAssembly (Rust) for web app
 - **RustCrypto `argon2` + `zeroize` & Fixsliced AES:** Replaced `rust-argon2` with RustCrypto `argon2` (`features = ["zeroize"]`) and `Zeroizing` key containers; `aes-gcm-siv` compiles to table-free fixsliced AES on `wasm32` (cache-timing resistant).
 - **Asymmetric Per-User Envelope Slots (`X25519` + `uslot2` / `wrap2`):** Each user's X25519 private key is protected under Argon2id + a **per-user server pepper** (`HMAC-SHA256(master_secret, userId)`), while the `DEK` is wrapped under each user's public key. Revoking a user rotates the `DEK` and re-wraps it for remaining users **without knowing their passwords**.
 - **Clinical Key Escrow:** Built-in offline X25519 recovery keypair + $t$-of-$n$ Shamir's Secret Sharing over $\mathrm{GF}(2^8)$.
-- **Web Worker Key Isolation & Mode 3 Local Encrypted Index:** Reference Web Worker ([js/encdec-worker.js](js/encdec-worker.js)) keeps the `DEK` out of `sessionStorage` and off the UI thread; [js/local-index.js](js/local-index.js) provides a zero-query-leakage client-cached search index over legacy SQL databases.
+- **Web Worker Key Isolation & Mode 3 Local Encrypted Index:** Reference Web Worker ([js/encdec-worker.js](js/encdec-worker.js)) keeps the `DEK` out of `sessionStorage` and off the UI thread; it also holds the zero-query-leakage client-cached search index of [js/local-index.js](js/local-index.js), so the page receives search results and never the `DEK`.
 - **Backward Compatibility:** `v2.0` (`|`) and `v2.1` (`.`) ciphertexts and `slot1` slots remain readable for migration via `reencryptText`.
 
 ## Search Modes
@@ -69,6 +69,24 @@ All functions are exported by `pkg/client_encdec.js` (browser, Web Worker or Nod
 |  | `searchToken(key, prefix, prefLen, field[, maxChars])` | Mode 1: the beginning of the ciphertext, for `LIKE 'token%'`. |
 |  | `encryptIndexBlob(key, plaintext, indexName)` / `decryptIndexBlob(key, blob, indexName)` | Mode 3: the local index cached in IndexedDB. |
 | Legacy v2 | `createSlot`, `openSlot`, `changePassword`, `rotateSecret` | Single-secret slots of v2, kept for migration. |
+
+### The Web Worker
+
+In the browser, call these functions through [`js/encdec-worker.js`](js/encdec-worker.js) rather than from the page: the worker opens the slot and keeps the DEK, and the page sends messages `{ id, op, payload }` and receives `{ id, ok, result }` or `{ id, ok: false, error }`. No message returns the DEK.
+
+| Group | `op` | `payload` → `result` |
+|----|----|----|
+| Key | `unlockUserSlot` | `{ password, userPepper, userId, privateSlot, wrappedDek }` → `{ unlocked: true }` |
+|  | `lock` | → `{ unlocked: false }`; forgets the DEK and every Mode 3 index |
+| Fields | `encryptField`, `decryptField`, `decryptBatch` | as `encryptText` / `decryptText` |
+| Search | `searchToken`, `searchTag`, `normalizeSearch` | Modes 1 and 2 |
+| Mode 3 | `indexIngest` | `{ indexName, rows: [{ id, updatedAt, deleted?, fields: { field: "v3.…" } }] }` → `{ indexName, count, lastSync }`; decrypts the rows from the sync endpoint into the index |
+|  | `indexSearch` | `{ indexName, queries: { field: "text" }, mode: "prefix" \| "substring", limit }` → `[{ id, ...fields }]` |
+|  | `indexSave` / `indexLoad` | `{ indexName, dbName?, key? }`: the index, encrypted under `K_index`, to and from IndexedDB, from inside the worker |
+|  | `indexExport` / `indexImport` | the same encrypted blob, through the page |
+|  | `indexInfo`, `indexDrop` | size and last sync; drop one index (or all) |
+
+Mode 3 at login: `unlockUserSlot`, then `indexLoad`, then `indexIngest` with the records modified since `lastSync`, then `indexSave`. A new unlock or a `lock` drops the indexes in memory.
 
 ## Administration
 
@@ -300,6 +318,7 @@ wasm-pack build --target web --release
 # Cross-check JavaScript twin & Node.js onboarding demo
 node tests/normalize.mjs
 node tests/search_tag.mjs
+node tests/worker_index.mjs  # Mode 3 index inside the worker; the DEK never reaches the page
 node init_db.mjs
 node tests/admin_flow.mjs   # administration scripts: setup, rotation, escrow recovery (about 30 s)
 

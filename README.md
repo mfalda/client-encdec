@@ -17,8 +17,8 @@ Browser-side searchable field-level encryption in WebAssembly (Rust) for web app
 | Mode | Stored Ciphertext | Server Search | Query Leakage | Best For |
 |----|----|----|----|----|
 | **1. Deterministic Prefix (legacy)** | `v3.<prefix_ct>.<nonce>.<suffix_ct>` (`prefLen > 0`) | `LIKE 'token%'` | Prefix frequency + pattern | Zero-schema-change legacy forms / SMW |
-| **2. Bucketed Search Labels (recommended)** | `v3..<nonce>.<suffix_ct>` (`prefLen = 0`) + `b`-bit hex tag column | `WHERE tag = ?` | Bucket frequency + volume (tunable via `b`) | Large SQL tables with minimal server changes |
-| **3. Client-Cached Local Index** | `v3..<nonce>.<suffix_ct>` (`prefLen = 0`) | Incremental sync + local IndexedDB (`idx3.`) | **Zero query leakage** (only opaque record fetches) | Hospital registries up to \~20k–100k patients |
+| **2. Bucketed Search Labels** | `v3..<nonce>.<suffix_ct>` (`prefLen = 0`) + `b`-bit hex tag column | `WHERE tag = ?` | Bucket frequency + volume (tunable via `b`) | Large SQL tables with minimal server changes |
+| **3. Client-Cached Local Index (recommended)** | `v3..<nonce>.<suffix_ct>` (`prefLen = 0`) | Incremental sync + local IndexedDB (`idx3.`) | **Zero query leakage** (only opaque record fetches) | Hospital registries up to \~20k patients |
 
 ## Threat Model Summary
 
@@ -90,7 +90,7 @@ Mode 3 at login: `unlockUserSlot`, then `indexLoad`, then `indexIngest` with the
 
 ## Administration
 
-The service operations are small Node.js scripts in [`admin/`](admin/), meant to be run **on the application server** from the repository root, after building `pkg/` (`wasm-pack build --target web --release`). They do not touch the database: they read and write JSON / JSON Lines files that your application imports and exports. Node.js 22 was used for the tests; the scripts only use standard modules (`fs`, `readline`, `crypto`), so Node.js 18 or later should work.
+The service operations are small Node.js scripts in [`admin/`](admin/), meant to be run **on the application server** from the repository root, after building `pkg/` (`wasm-pack build --target web --release`). They do not touch the database: they read and write JSON / JSON Lines files that your application imports and exports. Node.js 22 was used for the tests; the scripts only use standard modules (`fs`, `readline`, `crypto`), so Node.js 20 or later should work.
 
 | File | Contents | Where | Secret? |
 |----|----|----|----|
@@ -127,7 +127,7 @@ Nothing here needs a special database: three kinds of data, each in an ordinary 
 | Encrypted values (`v3.…`) | The **same columns** as before, only longer | Yes, as before: the application sends them and the browser decrypts them |
 | Search labels | **Mode 2 only:** one extra column `<field>_tag` per searchable field | No. The browser computes the label with `searchTag` and sends it as a query parameter; the column is only compared in `WHERE` |
 
-Mode 1 needs no extra column (`LIKE 'token%'` runs on the column itself). Mode 3 needs no label column either; for the incremental synchronisation your application must be able to list the records modified since the last sync, so the table needs a "modified at" column if it has none (this is a requirement of the reference design as described in the paper, not something the scripts check). The master secret and the pepper are never in the database.
+Mode 1 needs no extra column (`LIKE 'token%'` runs on the column itself). Mode 3 needs no label column either; for the incremental synchronisation your application must be able to list the records modified and deleted since the last sync, so the table needs a "modified at" column if it has none (this is a requirement of the reference design as described in the paper, not something the scripts check). The master secret and the pepper are never in the database.
 
 **Sizes.** A value of up to 31 bytes is 125 characters long (183 in Mode 1 with `prefLen` 3), plus 64 characters for each further 32 bytes, so use `VARCHAR(512)` or `TEXT` for the encrypted columns. A label of `b` bits takes `ceil(b/4)` hexadecimal characters (`CHAR(2)` for `b` = 6, `CHAR(3)` for 12). In MariaDB/MySQL (InnoDB):
 
@@ -309,7 +309,7 @@ The formula is the HMAC-SHA256 of the length-prefixed pair (`"client-encdec v3 u
 ## Build, Test & Benchmark
 
 ``` bash
-# Run Rust unit & integration tests (27 tests)
+# Run Rust unit & integration tests (33 tests)
 cargo test
 
 # Build release WebAssembly package
@@ -330,7 +330,7 @@ node experiments/bench_crypto.mjs
 #   http://localhost:8000/benchmark.html  (30-run browser benchmark + downloadable Fig. 2 SVG/PNG plots)
 
 # Multi-seed leakage-abuse experiments (heavy-tailed clinical registry + auxiliary sex LAA)
-python experiments/bucket_leakage.py --n 20000 --seeds 20
+python experiments/bucket_leakage.py --n 20000 --seeds 20 --population census
 ```
 
 ## License

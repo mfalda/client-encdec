@@ -2,9 +2,10 @@
 
 `bucket_leakage.py` measures, for labels of `b` bits (HMAC of the first 3 normalised characters, as
 `searchTag`), the size of the buckets, the share of records identified by the pair of labels, three
-keyless frequency attacks (snapshot ranking, ranking within plaintext `sex` strata, a stream of 1,000
-queries), the Bayes-optimal oracle bound, a shuffled null control, and two a-priori baselines (guess
-the most frequent prefix without using any label, overall and within `sex` strata).
+keyless frequency attacks (snapshot ranking, ranking within plaintext `sex` strata — referred to as
+`gender` in the paper — and a stream of 1,000 queries), the Bayes-optimal oracle bound, a shuffled null
+control, and two a-priori baselines (guess the most frequent prefix without using any label, overall and
+within `sex` strata).
 Parameters and library versions are saved in the results files.
 
     pip install numpy

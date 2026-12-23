@@ -6,8 +6,9 @@
 //! - Asymmetric per-user envelope slots (`X25519` + `HKDF` + `AES-256-GCM-SIV`) enabling
 //!   user revocation without knowing other users' passwords;
 //! - Per-user server pepper derivation (`HMAC-SHA256`) and t-of-n Shamir's Secret Sharing escrow;
-//! - Three search modes: bucketed HMAC search labels (`searchTag`, recommended), deterministic
-//!   prefix (`searchToken`, legacy/zero-schema), and encrypted local-index blobs (`encryptIndexBlob`).
+//! - Three search modes: deterministic prefix (`searchToken`, Mode 1, legacy/zero-schema),
+//!   bucketed HMAC search labels (`searchTag`, Mode 2, for large tables), and encrypted
+//!   local-index blobs (`encryptIndexBlob`, Mode 3, recommended up to tens of thousands of records).
 //!
 //! Wire formats:
 //! - Data v3  : "v3.<prefix_ct_hex>.<nonce_hex>.<suffix_ct_hex>"

@@ -1,5 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
+type: software
 authors:
 - family-names: "Falda"
   given-names: "Marco"
@@ -7,11 +8,12 @@ authors:
 - family-names: "Grassi"
   given-names: "Angela"
   orcid: "https://orcid.org/0000-0002-8313-8384"
-title: "Client-side encryption of sensitive information with WebAssembly to secure healthcare data"
+title: "client-encdec: Browser-side searchable encryption of patient identifiers in existing healthcare databases"
+license: Apache-2.0
 version: 3.0.0
-doi: 10.48550/arXiv.2312.17689
-date-released: 2023-12-28
+date-released: 2026-12-23
 url: "https://github.com/mfalda/client-encdec"
+repository-code: "https://github.com/mfalda/client-encdec"
 preferred-citation:
   type: article
   authors:

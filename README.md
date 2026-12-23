@@ -8,7 +8,7 @@ Browser-side searchable field-level encryption in WebAssembly (Rust) for web app
 - **Canonical AAD with Record Binding:** Every ciphertext authenticates a length-prefixed AAD tuple `(version, field, recordId, prefix_ct)`, defeating cut-and-paste / cross-patient row-swapping attacks.
 - **RustCrypto `argon2` + `zeroize` & Fixsliced AES:** Replaced `rust-argon2` with RustCrypto `argon2` (`features = ["zeroize"]`) and `Zeroizing` key containers; `aes-gcm-siv` compiles to table-free fixsliced AES on `wasm32` (cache-timing resistant).
 - **Asymmetric Per-User Envelope Slots (`X25519` + `uslot2` / `wrap2`):** Each user's X25519 private key is protected under Argon2id + a **per-user server pepper** (`HMAC-SHA256(master_secret, userId)`), while the `DEK` is wrapped under each user's public key. Revoking a user rotates the `DEK` and re-wraps it for remaining users **without knowing their passwords**.
-- **Clinical Key Escrow:** Built-in offline X25519 recovery keypair + $t$-of-$n$ Shamir's Secret Sharing over $\mathrm{GF}(2^8)$.
+- **Clinical Key Escrow:** Offline X25519 recovery keypair + $t$-of-$n$ Shamir's Secret Sharing over $\mathrm{GF}(2^8)$ (`vsss-rs`).
 - **Web Worker Key Isolation & Mode 3 Local Encrypted Index:** Reference Web Worker ([js/encdec-worker.js](js/encdec-worker.js)) keeps the `DEK` out of `sessionStorage` and off the UI thread; it also holds the zero-query-leakage client-cached search index of [js/local-index.js](js/local-index.js), so the page receives search results and never the `DEK`.
 - **Backward Compatibility:** `v2.0` (`|`) and `v2.1` (`.`) ciphertexts and `slot1` slots remain readable for migration via `reencryptText`.
 
@@ -329,7 +329,7 @@ node experiments/bench_crypto.mjs
 #   http://localhost:8000/index.html      (interactive form, Web Worker isolation & key lifecycle)
 #   http://localhost:8000/benchmark.html  (30-run browser benchmark + downloadable Fig. 2 SVG/PNG plots)
 
-# Multi-seed leakage-abuse experiments (heavy-tailed clinical registry + auxiliary sex LAA)
+# Multi-seed leakage-abuse experiments (US Census prefix frequencies + auxiliary gender/sex LAA)
 python experiments/bucket_leakage.py --n 20000 --seeds 20 --population census
 ```
 

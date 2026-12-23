@@ -1,13 +1,13 @@
-"""Generate publication-grade vector figures for the JISA manuscript:
+"""Generate vector figures from the benchmark results:
   - fig_benchmark.pdf (+ fig_benchmark.png): Two-panel benchmark comparing
     WASM v3 (AES-256-GCM-SIV, prefLen=0 and prefLen=3), @noble/ciphers (audited JS),
     and Reference Pure JS (all AES-256-GCM-SIV) across batch sizes and payload lengths.
-  - fig_architecture.pdf (+ fig_architecture.png): Clean vector diagram of the client-encdec v3.0
+  - fig_architecture.pdf (+ fig_architecture.png): Vector diagram of the client-encdec v3.0
     cryptographic architecture (per-user pepper, Argon2id in Web Worker, X25519 envelope slots +
     Shamir escrow, HKDF-SHA256 subkey separation, canonical recordId-bound AAD, 32 B padding, and
     bucketed HMAC search labels).
 
-Run: python experiments/make_figures.py --out-dir "D:/Dati offline/Mega sync/Articoli/Cifratura/cmpb"
+Run: python experiments/make_figures.py [--out-dir experiments]
 """
 import argparse
 import json
